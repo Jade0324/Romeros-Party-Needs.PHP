@@ -8,7 +8,11 @@ require_once 'includes/header.php';
 ?>
 
 <header class="page-header">
-  
+  <img
+    class="page-header-bg"
+    src="assets/img/rpn-tbch-3.jpg"
+    alt=""
+  />
   <div class="container page-header-content">
     <h1 class="page-title">Get in touch</h1>
     <p class="page-sub">
@@ -25,7 +29,7 @@ require_once 'includes/header.php';
       Thanks — your message has been sent. We'll be in touch shortly.
     </p>
   <?php elseif ($formSubmitted && $formError !== ''): ?>
-    <p class="field-error" style="display:block; margin-bottom: 1.5rem;">
+    <p class="form-alert form-alert--error">
       <?php echo htmlspecialchars($formError); ?>
     </p>
   <?php endif; ?>

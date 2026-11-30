@@ -7,8 +7,7 @@ $activePage = "signup";
 require_once 'includes/header.php';
 ?>
 
-<header class="page-header">
-  
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <h1 class="page-title">Create an account</h1>
     <p class="page-sub">
@@ -25,7 +24,7 @@ require_once 'includes/header.php';
       <a href="login.php">log in</a>.
     </p>
   <?php elseif ($signupSubmitted && $signupError !== ''): ?>
-    <p class="field-error" style="display:block; margin-bottom: 1.5rem;">
+    <p class="form-alert form-alert--error">
       <?php echo htmlspecialchars($signupError); ?>
     </p>
   <?php endif; ?>
@@ -56,7 +55,7 @@ require_once 'includes/header.php';
       <button type="submit" class="btn-primary">Sign up</button>
     </form>
 
-    <p style="margin-top: 1.5rem; font-size: 0.95rem;">
+    <p class="form-note">
       Already have an account? <a href="login.php">Log in</a>.
     </p>
   <?php endif; ?>
