@@ -1982,6 +1982,7 @@ fieldset.panel > legend.panel-title + * {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 0 1rem;
+  align-items: end; /* fields line up even when one label wraps to two lines */
 }
 
 .date-status {
@@ -2670,7 +2671,7 @@ fieldset.panel > legend.panel-title + * {
      stays level with the first row. */
   .admin-bar .container { align-items: flex-start; }
   .admin-bar-label { padding-top: 0.62rem; }
-  .admin-tab { padding-left: 0.48rem; padding-right: 0.48rem; letter-spacing: 0.12em; }
+  .admin-tabs .admin-tab { padding-left: 0.42rem; padding-right: 0.42rem; letter-spacing: 0.11em; }
 }
 
 .admin-tab {
@@ -3761,4 +3762,26 @@ input[type="file"]::file-selector-button:hover {
   /* Admin calendar: the "1/4" count sits under the day number. */
   .admin-cal-num { flex-direction: column; line-height: 1.15; }
   .admin-cal-count { font-size: 0.6rem; }
+}
+
+/* Phones: admin filter rows. The search box and text fields take the full
+   width; "From" / "To" dates sit side by side with small caps labels on top,
+   like the labels on every other form. */
+@media (max-width: 600px) {
+  .filter-bar { gap: 0.6rem; }
+  .filter-bar input[type="search"],
+  .filter-bar input[type="text"] { flex: 1 1 100%; min-width: 0; }
+  .filter-bar select { flex: 1 1 8rem; }
+  .filter-bar label {
+    flex: 1 1 9rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    font-size: 0.64rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .filter-bar label input { width: 100%; min-width: 0; }
 }
