@@ -780,7 +780,9 @@ img { display: block; max-width: 100%; }
   border-left: 1px solid var(--line);
 }
 
-.rental:first-child { border-left: 0; padding-left: 0; }
+/* Four to a row; a 5th+ category starts a new row with a rule above it. */
+.rental:nth-child(4n + 1) { border-left: 0; padding-left: 0; }
+.rental:nth-child(n + 5) { border-top: 1px solid var(--line); }
 
 .rental-num {
   display: block;
@@ -802,7 +804,7 @@ img { display: block; max-width: 100%; }
 
 @media (max-width: 991px) {
   .rental-grid { grid-template-columns: repeat(2, 1fr); }
-  .rental:nth-child(3) { border-left: 0; padding-left: 0; }
+  .rental:nth-child(odd) { border-left: 0; padding-left: 0; }
   .rental:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
 
@@ -2664,6 +2666,11 @@ fieldset.panel > legend.panel-title + * {
    (phones keep the single swipeable row). */
 @media (min-width: 992px) {
   .admin-tabs { flex-wrap: wrap; overflow-x: visible; }
+  /* 12 tabs fit on one row at laptop widths; if they do wrap, "Admin"
+     stays level with the first row. */
+  .admin-bar .container { align-items: flex-start; }
+  .admin-bar-label { padding-top: 0.62rem; }
+  .admin-tab { padding-left: 0.48rem; padding-right: 0.48rem; letter-spacing: 0.12em; }
 }
 
 .admin-tab {
@@ -3320,7 +3327,7 @@ button.is-busy,
   display: block;
   width: min(24px, 60%);
   background: var(--rpt-bar);
-  border-radius: 4px 4px 0 0;
+  border-radius: 0;
   transition: filter 0.15s ease;
 }
 
@@ -3411,7 +3418,7 @@ button.is-busy,
   height: 12px;
   min-width: 2px;
   background: var(--rpt-bar, #a8843f);
-  border-radius: 0 4px 4px 0;
+  border-radius: 0;
 }
 
 .rpt-bars {
@@ -3440,7 +3447,17 @@ button.is-busy,
 }
 
 @media print {
-  .admin-head-actions, .pager, .rpt-tip { display: none !important; }
+  .admin-head-actions, .pager, .rpt-tip, .admin-bar { display: none !important; }
+
+  /* Calendar with a day open: print only the day plan (setups, appointments,
+     truck load list) for the crew, without the month grid or the forms. */
+  .admin-page:has(.day-plan) > :not(.day-plan) { display: none !important; }
+  .day-plan .admin-head form { display: none !important; }
+  .day-plan { border: 0 !important; padding: 0; break-inside: auto !important; }
+  .day-plan .panel-title { font-size: 1.9rem; }
+  .day-plan .detail-grid { grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .day-plan a { color: var(--ink); text-decoration: none; }
+  .day-plan .plain-list li, .day-plan tr { break-inside: avoid; }
 }
 
 /* Cormorant's default old-style figures make "1" look like "I" in data
@@ -3649,3 +3666,99 @@ input[type="file"]::file-selector-button:hover {
   .stat-cards--3 { grid-template-columns: repeat(3, 1fr); }
 }
 .panel-subtitle--flush { margin-top: 0; margin-bottom: 1.1rem; }
+
+/* ---------- Design pass v1.4 (Claude) ------------------------------------ */
+
+/* Booking form: section numbers in Tomas's "01" style (as on Home), set
+   before the heading with a thin rule, instead of a small loose digit. */
+.panel-title .step-num {
+  display: inline-block;
+  margin: 0 0.75rem 0 0;
+  padding-right: 0.75rem;
+  border-right: 1px solid var(--line);
+  font-size: 1.15em;
+  line-height: 1;
+  color: var(--gold-ink);
+}
+.panel-title .step-num::before { content: "0"; }
+
+/* Account shortcuts: an arrow says "this card is a link". */
+.quick-action {
+  position: relative;
+  padding-right: 3.25rem;
+}
+.quick-action::after {
+  content: "\2192";
+  position: absolute;
+  right: 1.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--gold-ink);
+  transition: transform 0.25s var(--ease);
+}
+.quick-action:hover::after,
+.quick-action:focus-visible::after { transform: translate(4px, -50%); }
+
+/* Phones: wide admin lists (bookings, customers, inventory, ...) become one
+   card per row. script.js marks tables with 5+ columns and copies each
+   column name into its cells (data-label); without JS they still scroll. */
+@media (max-width: 700px) {
+  .data-table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .data-table--stack,
+  .data-table--stack tbody,
+  .data-table--stack tr,
+  .data-table--stack td {
+    display: block;
+    width: 100%;
+  }
+  .data-table--stack tr {
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .data-table--stack td {
+    position: relative;
+    border-bottom: 0;
+    padding: 0.2rem 1rem;
+    text-align: left;
+    white-space: normal;
+  }
+  .data-table--stack .num { text-align: left; }
+  .data-table--stack td[data-label] {
+    padding-left: calc(1rem + 7.25rem);
+    min-height: 1.7rem;
+  }
+  .data-table--stack td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 1rem;
+    top: 0.42rem;
+    width: 6.75rem;
+    font-size: 0.64rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    line-height: 1.3;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  /* The first column (reference, name, date) reads as the card's title. */
+  .data-table--stack td[data-label]:first-child { font-size: 1.02rem; }
+  .data-table--stack tr.group-row { padding: 0; }
+  .data-table--stack tr.group-row td { padding: 0.55rem 1rem; }
+  .data-table--stack .row-actions { padding-top: 0.5rem; }
+  .data-table--stack .stock-bar { max-width: 140px; }
+  .data-table--stack .thumb--inline { display: none; }
+
+  /* Admin calendar: the "1/4" count sits under the day number. */
+  .admin-cal-num { flex-direction: column; line-height: 1.15; }
+  .admin-cal-count { font-size: 0.6rem; }
+}

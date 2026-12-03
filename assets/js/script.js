@@ -238,3 +238,20 @@ window.formatMoney = function (amount) {
     Number(amount).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   );
 };
+
+// Phones: wide admin tables (5+ columns) turn into one card per row; see
+// .data-table--stack in style.css. Each cell gets its column name so the
+// card can label it. Tables with a totals footer stay as tables.
+$(function () {
+  $(".admin-page table.data-table").each(function () {
+    var labels = $(this).find("thead th").map(function () {
+      return $.trim($(this).text()).replace(/\s+/g, " ");
+    }).get();
+    if (labels.length < 5 || this.tFoot || $(this).hasClass("rpt-bars")) return;
+    $(this).addClass("data-table--stack").find("tbody tr").each(function () {
+      $(this).children("td").each(function (i) {
+        if (this.colSpan === 1 && labels[i]) $(this).attr("data-label", labels[i]);
+      });
+    });
+  });
+});
