@@ -64,7 +64,7 @@ If you see the home page with the **Book now** button, you're done. 🎉
 
 ### Step 6 (optional): Check everything automatically
 * Log in as the admin (below) and open **Admin → System**. It should say **0 problems**.
-* Or run the automated test suite (126 checks, about 30 seconds) from a terminal in the project folder:
+* Or run the automated test suite (134 checks, about 30 seconds) from a terminal in the project folder:
   ```
   C:\xampp\php\php.exe tests\run-tests.php --reset
   ```
@@ -191,7 +191,7 @@ The XAMPP dashboard is still at <http://localhost/dashboard/>.
 | Understand how availability is calculated | `includes/booking-functions.php` |
 | See the database design | `db_setup/db.sql` (every table is commented) |
 | Change the booking form behaviour (calendar, live totals) | `book.php` + `assets/js/booking.js` |
-| Change the look | `assets/css/style.css` (colours are variables at the top) |
+| Change the look | `assets/css/style.css` (Tomas's colours and fonts are variables at the top; the whole site follows them) |
 | Understand the whole system (ERD, data dictionary, flows) | [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md) |
 | See what changed recently and why | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | See what each WBS work package delivered | [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) |

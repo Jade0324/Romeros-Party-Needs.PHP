@@ -527,6 +527,29 @@ if (function_exists('imagecreatetruecolor')) {
 }
 
 // ==========================================================================
+section("Design merge: Tomas's frontend + the system's hooks (v1.2)");
+
+$v = new Browser($base); // a fresh guest
+$v->get('index.php');
+test('home: slider hero with "Book your event" and "How booking works"',
+    $v->has('class="hero-slide') && $v->has('href="book.php" class="btn-primary"') && $v->has('How booking works'));
+test('guest navbar: Log in, Sign up and the Book now button', $v->has('>Log in</a>') && $v->has('>Sign up</a>') && $v->has('class="nav-cta') && $v->has('>Book now</a>'));
+test('public pages start with the see-through navbar', !$v->has('class="nav-solid"'));
+$v->get('services.php');
+test('services: date check + every item and service carry the ids services.js needs',
+    $v->has('id="dateCheck"') && $v->has('id="checkDate"') && $v->has('id="dateCheckResult"')
+    && substr_count($v->body, 'data-item-id="') === count(get_item_availability($conn, null))
+    && substr_count($v->body, 'data-service-id="') === count(get_service_availability($conn, null)));
+test('services: rental overview links to each category price list', $v->has('href="#tables-chairs"') && $v->has('id="tables-chairs"'));
+$juan->get('index.php');
+test('customer navbar: account menu with My bookings / appointment / Log out (no admin link)',
+    $juan->has('>My bookings</a>') && $juan->has('>Book an appointment</a>') && $juan->has('>Log out</a>') && !$juan->has('>Admin dashboard</a>'));
+$admin->get('admin/index.php');
+test('admin pages: solid navbar, Admin dashboard in the menu', $admin->has('class="nav-solid"') && $admin->has('>Admin dashboard</a>'));
+$v->post('contact.php', ['contact_submit' => 1, 'name' => 'x', 'email' => 'x@x.com', 'message' => 'hi'], [], false);
+test('error pages: solid navbar (no dark header under it)', $v->status === 400 && $v->has('class="nav-solid"'));
+
+// ==========================================================================
 section('Accounts & roles (WBS 1.4.4 / 1.2.1)');
 $admin->post('admin/users.php', ['action' => 'save', 'id' => 0, 'full_name' => 'QA Tester', 'email' => 'qa@example.com', 'phone' => '0917 000 1111', 'role' => 'customer', 'password' => 'qa1234', 'is_active' => 1]);
 $qaId = (int) q("SELECT id FROM users WHERE email = 'qa@example.com'");

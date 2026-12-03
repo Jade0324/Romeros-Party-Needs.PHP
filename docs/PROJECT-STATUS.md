@@ -3,7 +3,7 @@
 This page maps every work package on the project's WBS / Kanban board to **what was built**, **where it lives**, and **how it was verified**. Use it to move cards and to back up the final report.
 
 **Verification key**
-* **Auto:** covered by `tests/run-tests.php` (126 automated checks, all passing as of Nov 24, 2026; 128 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+* **Auto:** covered by `tests/run-tests.php` (134 automated checks, all passing as of Dec 3, 2026; 136 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 * **Shot:** screenshot in [`docs/screenshots/`](screenshots/) (see [SCREENSHOTS.md](SCREENSHOTS.md)).
 * **Manual:** item in the checklist in [GETTING-STARTED.md](../GETTING-STARTED.md#full-test-checklist).
 
@@ -51,14 +51,14 @@ This page maps every work package on the project's WBS / Kanban board to **what 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.5.1** Live Server Database Setup & Migration | Hosting-safe SQL file, numbered migrations (001–003) for upgrading a live database without losing data, per-server settings file (`db.local.php`), production mode that hides errors, step-by-step guide | `db_setup/db-live.sql`, `db_setup/migrations/`, `includes/db.local.example.php`, [DEPLOYMENT.md](DEPLOYMENT.md) | `db-live.sql` imported into a differently-named database (13 tables) |
-| **1.5.2** Website Deployment & Final Testing | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site) | Auto: 126/126 passing locally · Shot 13. **Live run pending the hosting account.** |
+| **1.5.2** Website Deployment & Final Testing | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site) | Auto: 134/134 passing locally · Shot 13. **Live run pending the hosting account.** |
 
 ## 1.6 Project Documentation & Final Presentation (Kanban #21)
 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.6.1** System Overview, ERD & Data Dictionary | Purpose, roles, architecture diagram, ERD, full data dictionary, status flows, business rules, page/API map, security measures | [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) | Data dictionary generated from the live schema |
-| **1.6.2** UI Screenshots, Setup Guide & Verification Checklist | 14 screenshots (desktop + mobile), install guide, 5-minute demo, full test checklist, deployment guide | [SCREENSHOTS.md](SCREENSHOTS.md), [GETTING-STARTED.md](../GETTING-STARTED.md), [README.md](../README.md), [DEPLOYMENT.md](DEPLOYMENT.md) | Screenshots captured from the running system |
+| **1.6.2** UI Screenshots, Setup Guide & Verification Checklist | 16 screenshots (desktop + mobile) in the v1.2 design, install guide, 5-minute demo, full test checklist, deployment guide | [SCREENSHOTS.md](SCREENSHOTS.md), [GETTING-STARTED.md](../GETTING-STARTED.md), [README.md](../README.md), [DEPLOYMENT.md](DEPLOYMENT.md) | Screenshots captured from the running system (retaken Dec 3, 2026 after merging Tomas's frontend design) |
 
 ---
 

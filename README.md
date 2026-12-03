@@ -16,6 +16,7 @@ A PHP and MySQL web application for **Romero's Party Needs**, featuring party eq
 
 ## Tech Stack
 * **Frontend:** HTML5, CSS3, Bootstrap 5, jQuery (AJAX for live availability)
+* **Design:** Tomas's black-and-gold design system (Cormorant Garamond + Jost), applied to every page; see [Design](#design) below
 * **Backend:** PHP (`mysqli` prepared statements, sessions, CSRF tokens)
 * **Database:** MySQL / MariaDB (XAMPP)
 
@@ -91,7 +92,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 126 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, roles, uploads, access guards, reports and exports. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 134 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
@@ -135,7 +136,7 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 │   ├── booking-functions.php Availability + booking rules
 │   ├── db.local.example.php  Template for per-computer / live-server settings
 │   └── header.php, footer.php, admin-nav.php, photo-field.php, *-form.php
-├── assets/css/style.css
+├── assets/css/style.css   Part 1: Tomas's design system · Part 2: booking/admin components
 ├── assets/js/             script.js (site-wide) + booking.js, appointment.js, services.js
 ├── assets/uploads/        Photos uploaded by admins (scripts can't run here)
 ├── db_setup/
@@ -156,6 +157,15 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 * **"Database connection failed"**: MySQL isn't started, the port in `db.php` is wrong, or `db.sql` hasn't been imported.
 * **XAMPP says "MySQL shutdown unexpectedly"**: XAMPP's data folder is corrupted (common after a crash or forced shutdown). Stop MySQL, rename `C:\xampp\mysql\data` to `data_old` (your backup), copy `C:\xampp\mysql\backup` to a new `data` folder, start MySQL, and re-import `db.sql`.
 * **Something looks wrong after setup**: log in as admin and open **Admin → System**. It lists exactly what's missing.
+
+## Design
+The look comes from Tomas's `FRONTEND` branch (merged in v1.2): black and gold, Cormorant Garamond headings, Jost text, a see-through navbar over full-width photos, and square, editorial layouts. The booking pages, customer account and admin panel use the same design.
+
+* **Change a colour or font:** edit the tokens at the top of `assets/css/style.css` (`--black`, `--ivory`, `--gold`, `--font-display`, …). The whole site, admin included, follows.
+* **Public page layout** (home, services, about, contact) is Part 1 of the stylesheet, Tomas's file unchanged.
+* **Booking and admin screens** are Part 2 ("SYSTEM COMPONENTS"), styled from the same tokens.
+* Pages without a photo header (admin, error pages) set `$solidNav = true` before including `header.php`, so the navbar is solid instead of see-through.
+* What was adapted and why: [docs/CHANGELOG.md, v1.2](docs/CHANGELOG.md).
 
 ## Performance notes
 * Availability is calculated with one grouped query per date (see `includes/booking-functions.php`), backed by indexes on booking dates, payment dates and inquiry status.

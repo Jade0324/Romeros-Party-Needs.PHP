@@ -101,7 +101,7 @@ function booking_card(array $b): void { ?>
 <?php }
 ?>
 
-<header class="page-header">
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <h1 class="page-title">Hi, <?php echo e(explode(' ', $me['full_name'])[0]); ?></h1>
     <p class="page-sub">Your events, appointments and messages with us — all in one place.</p>

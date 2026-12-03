@@ -29,7 +29,7 @@ $(function () {
           .text(info.available === 0 ? "Fully booked" : info.available + " of " + info.total + " free");
       });
 
-      $(".offering[data-service-id]").each(function () {
+      $("[data-service-id]").each(function () {
         var info = data.services[$(this).data("service-id")];
         if (!info) return;
         $(this)

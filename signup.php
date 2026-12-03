@@ -13,8 +13,7 @@ $activePage = "signup";
 require_once 'includes/header.php';
 ?>
 
-<header class="page-header">
-  
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <h1 class="page-title">Create an account</h1>
     <p class="page-sub">Sign up to book rentals and services, and track every booking in one place.</p>
@@ -24,7 +23,7 @@ require_once 'includes/header.php';
 <section class="contact-section container">
 
   <?php if ($signupSubmitted && $signupError !== ''): ?>
-    <p class="field-error" style="display:block; margin-bottom: 1.5rem;">
+    <p class="form-alert form-alert--error">
       <?php echo e($signupError); ?>
     </p>
   <?php endif; ?>
@@ -64,10 +63,10 @@ require_once 'includes/header.php';
       <span class="field-error" data-for="confirm_password">Passwords must match.</span>
     </div>
 
-      <button type="submit" class="btn-primary">Sign up</button>
-    </form>
+    <button type="submit" class="btn-primary">Sign up</button>
+  </form>
 
-  <p style="margin-top: 1.5rem; font-size: 0.95rem;">
+  <p class="form-note">
     Already have an account? <a href="login.php<?php echo $next ? '?next=' . urlencode($next) : ''; ?>">Log in</a>.
   </p>
 </section>

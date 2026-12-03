@@ -1,12 +1,98 @@
 // ==========================================================================
-// Site-wide jQuery: hero reveal, form validation, confirm prompts, flash
-// messages. Page-specific code lives in booking.js, appointment.js and
-// services.js (loaded only on those pages via $pageScripts).
+// Site-wide jQuery: navbar, hero slider, scroll reveal (Tomas's design),
+// form validation, confirm prompts, double-submit guard, flash messages.
+// Page-specific code lives in booking.js, appointment.js and services.js
+// (loaded only on those pages via $pageScripts).
 // ==========================================================================
 $(document).ready(function () {
   // Single page-load reveal for the hero content (title, subtitle, button).
   // Kept as one deliberate moment rather than animating every element.
   $(".hero-copy").addClass("is-visible");
+
+  var prefersReducedMotion =
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ------------------------------------------------------------------------
+  // Navbar: see-through over the hero, solid black once the page scrolls.
+  // (Pages with body.nav-solid start solid; see style.css.)
+  // ------------------------------------------------------------------------
+  var $nav = $(".site-nav");
+  function syncNav() {
+    $nav.toggleClass("is-scrolled", $(window).scrollTop() > 40);
+  }
+  syncNav();
+  $(window).on("scroll", syncNav);
+
+  // Mobile menu: keep the bar solid while the menu is open.
+  var navCollapse = document.getElementById("navbarNav");
+  if (navCollapse) {
+    navCollapse.addEventListener("show.bs.collapse", function () {
+      $nav.addClass("is-open");
+    });
+    navCollapse.addEventListener("hidden.bs.collapse", function () {
+      $nav.removeClass("is-open");
+    });
+  }
+
+  // ------------------------------------------------------------------------
+  // Home hero slider: only runs when there are 2+ slides (index.php).
+  // ------------------------------------------------------------------------
+  var $slides = $(".hero-slide");
+  var $dots = $(".hero-dot");
+  if ($slides.length > 1) {
+    var current = 0;
+    var timer = null;
+
+    var showSlide = function (i) {
+      current = (i + $slides.length) % $slides.length;
+      $slides.removeClass("is-active").eq(current).addClass("is-active");
+      $dots.removeClass("is-active").attr("aria-current", null)
+        .eq(current).addClass("is-active").attr("aria-current", "true");
+    };
+
+    var startTimer = function () {
+      if (prefersReducedMotion) {
+        return;
+      }
+      clearInterval(timer);
+      timer = setInterval(function () {
+        showSlide(current + 1);
+      }, 6500);
+    };
+
+    $dots.on("click", function () {
+      showSlide($(this).index());
+      startTimer();
+    });
+
+    startTimer();
+  }
+
+  // ------------------------------------------------------------------------
+  // Scroll reveal for sections marked .reveal.
+  // ------------------------------------------------------------------------
+  var $reveals = $(".reveal");
+  if ($reveals.length) {
+    if ("IntersectionObserver" in window && !prefersReducedMotion) {
+      var observer = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              $(entry.target).addClass("is-in");
+              observer.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+      );
+      $reveals.each(function () {
+        observer.observe(this);
+      });
+    } else {
+      $reveals.addClass("is-in");
+    }
+  }
 
   // ------------------------------------------------------------------------
   // Form validation for any <form class="js-validate"> (contact, signup,

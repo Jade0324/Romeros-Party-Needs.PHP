@@ -89,6 +89,7 @@ function render_error_page(int $code, string $title, string $message): void
     global $conn;
     http_response_code($code);
     $pageTitle = "$title | " . BUSINESS_NAME;
+    $solidNav = true;   // no dark page header here, so the navbar starts solid
     require __DIR__ . '/header.php';
     echo '<section class="container error-page">'
         . '<p class="error-code">' . $code . '</p>'

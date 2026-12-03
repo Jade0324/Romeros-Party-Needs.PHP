@@ -4,6 +4,61 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.2 — Tomas's frontend design, across the whole system (Dec 3, 2026)
+
+Branch: `romerojohndavidbranch` · Merged: `FRONTEND` (Tomas, commit `1c76d95` "Frontend Initialization") · Tests: **134 of 134 passing** (8 new) · No new PHP warnings.
+
+Tomas's redesign (black + gold, Cormorant Garamond headings, Jost body text, see-through navbar, full-bleed photo slider, editorial sections) is now the look of **every** page: public pages, the booking pages, the customer account and the admin panel. Nothing the system could do before was removed.
+
+### Taken as-is from Tomas's design
+Design tokens and fonts, navbar (see-through over photos, black once you scroll), hero slider, "Be a guest at your own party" intro, the dark "What we do" tiles, gallery, "Get in touch" marquee, page headers with photos, numbered rental grid, professional-services cards, About page (story, numbers strip, partner section), gold CTA bands, underline form fields, and the four-column footer.
+
+### Where the design and the system didn't line up, and the workaround
+| Blind spot | In the FRONTEND branch | What the system needs | What was done |
+|---|---|---|---|
+| Services page | Fixed text for 4 rental groups and 3 services | Prices, stock and services come from the database; customers check a date | His layout, filled from the database: the numbered rental grid lists the categories (each links to its prices); a new **price list** section in the same style (number, name and photo on the left, items with stock and price on the right) with a **"Check a date"** card; service cards show the price and "Available on this date" |
+| Navbar | "Inquire Now" button, Log in / Log out | Book now, plus a menu for My bookings, appointments, the admin dashboard and Log out | His gold outline button now says **Book now** (Contact stays in the menu). Logged-in users get a black and gold **account menu** under their first name |
+| Pages without a photo header | n/a (all his pages start with a dark header) | Admin and error pages start straight with content, and the see-through navbar would cover it | These pages get a **solid navbar** that takes its own space (`$solidNav` → `body.nav-solid`) |
+| Messages ("Booking saved", errors) | n/a | They used to sit at the top of the page, which the floating navbar now covers | Shown as small **notes under the navbar** (at the bottom on phones). Success notes fade out; errors stay until closed |
+| Footer | Used `$isLoggedIn` (never set by the system) and relative links (broken inside `/admin`) | Works on every page, for guests, customers and admins | Same footer, using the login helpers and `url()`. The Account column lists My bookings, Book an appointment, Admin dashboard (admins) and Log out |
+| Form scripts | Separate validators for contact, login and signup | One validator for all forms (`.js-validate`, incl. "confirm password") | Kept the system's validator; added his navbar, slider and scroll-reveal scripts |
+| Sign-up success | "Account created! You can now log in" | New customers are logged in and sent on to what they were doing (e.g. booking) | Kept the system's flow, with his alert styles |
+| Home page | Buttons to Services and Our story | Online booking is the main action | Hero buttons: **Book your event** + See rentals & services. New **"How booking works"** section in his style (numbered columns like his rental grid) |
+| CTA bands (Services, About) | "Get in touch" only | Booking online | **Book now** + Get in touch |
+| Booking form, booking details, My bookings, appointments, admin panel, reports, error pages | Not in the branch | All of them | Restyled to his design (details below) |
+
+### The system's own screens, restyled to match
+* Square corners, hairline borders and white "paper" cards on ivory, as in his contact form; gold top edge on the key boxes (booking summary, dashboard numbers, quick actions).
+* Cormorant headings for panels, page titles and prices; small tracked uppercase labels for table headers, badges and tabs.
+* Underline inputs everywhere, including drop-downs (custom gold arrow). Checkboxes, radios and photo pickers keep their own look.
+* Status badges retuned to the palette: **confirmed** is ink with gold (it reads as "locked in"); pending is soft gold, paid/completed muted olive, unpaid/new muted brick, cancelled grey. The booking calendar uses the same tints.
+* Admin: black navbar + charcoal tab bar with gold tabs; Reports chart in deep gold.
+* Ghost buttons: his ivory version stays on dark areas; on light pages they become ink outlines (and black on the gold CTA bands).
+* Numbers: Cormorant's old-style figures made "1" look like "I" in data, so stats, prices, dates and references use lining figures.
+* Favicon redrawn in black and gold; browser theme colour black.
+
+### How `style.css` is organized now
+1. **Part 1: Tomas's stylesheet, unchanged.** His future changes can be merged with little friction, and changing a colour token at the top changes the whole system.
+2. **Part 2: "SYSTEM COMPONENTS"**: the older token names used by the booking/admin styles (`--teal`, `--marigold`, …) are mapped onto his palette, followed by every booking, account and admin component.
+
+### Verified
+* **134 / 134** automated tests (`tests/run-tests.php`), with a new section **"Design merge"**: slider hero and booking buttons on Home, guest/customer/admin menus, solid navbar on admin and error pages, and the ids `services.js` needs on every item and service. Your data is backed up and restored as usual.
+* `php -l` on every PHP file; no new warnings in the Apache error log.
+* Every public, customer and admin page checked in screenshots at desktop and phone width (menu open, account menu open, toasts, booking form with items picked).
+* `docs/screenshots/` retaken in the new design using the demo data. The real database was backed up first and restored afterwards; checksums of all 13 tables were identical.
+
+### Files
+* **Conflicts resolved:** `index.php`, `services.php`, `about.php`, `contact.php`, `login.php`, `signup.php`, `includes/header.php`, `includes/footer.php`, `assets/css/style.css`, `assets/js/script.js`
+* **Also changed:** `book.php`, `booking.php`, `account.php`, `appointment.php` (dark page header), `includes/functions.php` (error pages use the solid navbar), `assets/js/services.js`, `assets/img/favicon.svg`, `tests/run-tests.php`, `docs/screenshots/*`, docs
+* **No changes to** the database, booking rules, prices or statuses.
+
+### To improve next (with Tomas)
+* Photos were resized to 1200 px in v1.1; the full-width hero could use 1920 px versions for large screens.
+* The footer's address / phone / email (his placeholder) and the About story (placeholder text) need the real details.
+* Mistyped URLs still show the server's plain "Not Found" page; a styled one needs an `ErrorDocument` line for the live host's folder.
+
+---
+
 ## v1.1.1 — Tests no longer erase your data (Nov 25, 2026)
 
 **What went wrong:** the test runner used to reset the database to the demo data before *and after* every run. On Nov 24, an account and a booking entered by hand in the browser (13:07–13:09) were erased by the test runs at 13:29 and 23:11–23:24. MySQL's change log is off in XAMPP, so they couldn't be recovered.

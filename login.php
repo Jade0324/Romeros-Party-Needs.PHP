@@ -13,8 +13,7 @@ $activePage = "login";
 require_once 'includes/header.php';
 ?>
 
-<header class="page-header">
-  
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <h1 class="page-title">Log in</h1>
     <p class="page-sub">Welcome back. Log in to book, track your events and schedule appointments.</p>
@@ -24,7 +23,7 @@ require_once 'includes/header.php';
 <section class="contact-section container">
 
   <?php if ($loginSubmitted && $loginError !== ''): ?>
-    <p class="field-error" style="display:block; margin-bottom: 1.5rem;">
+    <p class="form-alert form-alert--error">
       <?php echo e($loginError); ?>
     </p>
   <?php endif; ?>
@@ -49,7 +48,7 @@ require_once 'includes/header.php';
     <button type="submit" class="btn-primary">Log in</button>
   </form>
 
-  <p style="margin-top: 1.5rem; font-size: 0.95rem;">
+  <p class="form-note">
     Don't have an account? <a href="signup.php<?php echo $next ? '?next=' . urlencode($next) : ''; ?>">Sign up</a>.
   </p>
 </section>

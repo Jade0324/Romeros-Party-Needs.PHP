@@ -1,6 +1,6 @@
 # UI Screenshots
 
-Captured from the running system with the demo data (WBS 1.6.2). The demo bookings are dated relative to the import day, so dates in your copy will differ.
+Captured from the running system with the demo data (WBS 1.6.2), in the v1.2 design (Tomas's black-and-gold frontend applied to every page). The demo bookings are dated relative to the import day, so dates in your copy will differ.
 
 To retake them after design changes, open the same pages while logged in as the demo accounts listed in [GETTING-STARTED.md](../GETTING-STARTED.md#demo-accounts).
 
@@ -22,7 +22,7 @@ Status and payment badges, setup schedule, items, payments, linked appointment a
 ![Booking details](screenshots/04-booking-details.jpg)
 
 ### 5. Editing a pending booking
-Same form, pre-filled. Availability already counts what this booking holds, so it doesn't block itself.
+Same form, pre-filled (shown for Maria's pending wedding booking). Availability already counts what this booking holds, so it doesn't block itself.
 ![Edit booking](screenshots/05-edit-pending-booking.jpg)
 
 ### 6. My bookings (customer dashboard)

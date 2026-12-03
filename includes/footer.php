@@ -1,6 +1,54 @@
+  </main>
+
   <footer class="site-footer">
     <div class="container">
-      <p class="mb-0">&copy; <?php echo date('Y'); ?> <?php echo e(BUSINESS_NAME); ?>. All Rights Reserved.</p>
+      <div class="footer-grid">
+        <div class="footer-col footer-col--brand">
+          <a class="footer-brand" href="<?php echo url('index.php'); ?>"><?php echo e(BUSINESS_NAME); ?></a>
+          <p>Party rentals, hosting, and event organizing &mdash; one family business, everything your celebration needs.</p>
+          <!-- Add your address / phone / email here when you're ready. -->
+        </div>
+
+        <div class="footer-col">
+          <h4 class="footer-title">Explore</h4>
+          <ul class="footer-links">
+            <li><a href="<?php echo url('index.php'); ?>">Home</a></li>
+            <li><a href="<?php echo url('services.php'); ?>">Services &amp; Rentals</a></li>
+            <li><a href="<?php echo url('about.php'); ?>">About Us</a></li>
+            <li><a href="<?php echo url('contact.php'); ?>">Contact</a></li>
+            <li><a href="<?php echo url('book.php'); ?>">Book now</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4 class="footer-title">Account</h4>
+          <ul class="footer-links">
+            <?php if (is_logged_in()): ?>
+              <li><a href="<?php echo url('account.php'); ?>">My bookings</a></li>
+              <li><a href="<?php echo url('appointment.php'); ?>">Book an appointment</a></li>
+              <?php if (is_admin()): ?>
+                <li><a href="<?php echo url('admin/index.php'); ?>">Admin dashboard</a></li>
+              <?php endif; ?>
+              <li><a href="<?php echo url('logout.php'); ?>">Log out</a></li>
+            <?php else: ?>
+              <li><a href="<?php echo url('login.php'); ?>">Log in</a></li>
+              <li><a href="<?php echo url('signup.php'); ?>">Sign up</a></li>
+            <?php endif; ?>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4 class="footer-title">Hosting partner</h4>
+          <p>
+            Hosting and event organizing by
+            <a href="https://www.facebook.com/southflaneurevents" target="_blank" rel="noopener">South Flaneur Events</a>.
+          </p>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p class="mb-0">&copy; <?php echo date('Y'); ?> <?php echo e(BUSINESS_NAME); ?>. All Rights Reserved.</p>
+      </div>
     </div>
   </footer>
 

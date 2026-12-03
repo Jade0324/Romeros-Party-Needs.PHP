@@ -36,7 +36,7 @@ $activePage = "account";
 require_once 'includes/header.php';
 ?>
 
-<header class="page-header">
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <p class="page-eyebrow"><a href="account.php">&larr; My bookings</a></p>
     <h1 class="page-title">Booking <?php echo e($booking['reference']); ?></h1>

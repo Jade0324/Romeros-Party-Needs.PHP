@@ -238,7 +238,7 @@ $pageScripts = ['booking.js'];
 require_once 'includes/header.php';
 ?>
 
-<header class="page-header">
+<header class="page-header page-header--plain">
   <div class="container page-header-content">
     <?php if ($editing): ?>
       <p class="page-eyebrow"><a href="<?php echo is_admin() ? 'admin/booking.php?id=' . $excludeId : 'booking.php?ref=' . urlencode($editing['reference']); ?>">&larr; Back to booking</a></p>
