@@ -41,6 +41,17 @@ $_SERVER['SCRIPT_NAME'] = '/tests/run-tests.php';
 require __DIR__ . '/../includes/db.php';
 require __DIR__ . '/../includes/booking-functions.php';
 
+// Only one run at a time. Two runs at once would each back up and restore
+// the database, and the second "restore" could put the demo data over your
+// real data. The lock belongs to this MySQL connection, so MySQL releases it
+// by itself when the run ends or crashes. (Scripts that also swap in the
+// demo data, e.g. for screenshots, must take the same lock.)
+if ((int) db_value($conn, "SELECT GET_LOCK('romeros_party_db_test_run', 0)") !== 1) {
+    echo "Another test run (or a screenshot script) is using the database right now.\n"
+        . "Wait for it to finish, then run the tests again. Nothing was changed.\n";
+    exit(2);
+}
+
 // --------------------------------------------------------------------------
 // Tiny test framework
 // --------------------------------------------------------------------------
