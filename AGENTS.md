@@ -44,6 +44,7 @@ If you need a change in the other agent's area, keep it minimal (e.g. a class na
 * Run `C:\xampp\php\php.exe tests\run-tests.php --reset` before every commit (add `-d extension=gd` for the 2 photo checks). All must pass.
 * The test runner takes a **database lock**: if it prints *"Another test run (or a screenshot script) is using the database right now"*, the other agent is testing. **Wait a minute and retry. Never bypass the lock or run tests in parallel.** Two overlapping runs could restore demo data over John David's real data.
 * Any script of yours that loads the demo data into `romeros_party_db` must take the same lock first: `SELECT GET_LOCK('romeros_party_db_test_run', 0)` (and give up if it returns 0).
+* **Applying a migration to the local database:** use `C:\xampp\php\php.exe tests\apply-migration.php db_setup\migrations\005_x.sql`. It waits for the same lock (so the migration can't land while a test or screenshot run has the demo data loaded; that run's restore would undo it), backs up the database, then applies the file. Don't pipe migrations into `mysql` directly.
 * Add tests in your own `section('…')` near the end of `tests/run-tests.php`; don't edit the other agent's sections.
 
 **Servers**
