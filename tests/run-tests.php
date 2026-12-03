@@ -123,11 +123,28 @@ function backup_database(): string
     return $file;
 }
 
-/** Put the backed-up database back exactly as it was before the tests. */
+/**
+ * Put the backed-up database back exactly as it was before the tests.
+ * Tables the backup doesn't have (ones a newer db.sql created during the run,
+ * e.g. before a migration was applied locally) are dropped first, so the
+ * database is left with the same tables it had, not extra empty ones.
+ */
 function restore_database(mysqli $conn, string $file): bool
 {
     mysqli_select_db($conn, $GLOBALS['db_name']);
-    $ok = mysqli_multi_query($conn, file_get_contents($file));
+    $dump = file_get_contents($file);
+    preg_match_all('/^CREATE TABLE `([^`]+)`/m', $dump, $m);
+    $keep = array_flip($m[1]);
+    if ($keep) { // an unreadable backup never causes tables to be dropped
+        mysqli_query($conn, "SET FOREIGN_KEY_CHECKS = 0");
+        foreach (mysqli_fetch_all(mysqli_query($conn, "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"), MYSQLI_NUM) as $row) {
+            if (!isset($keep[$row[0]])) {
+                mysqli_query($conn, "DROP TABLE `" . str_replace('`', '``', $row[0]) . "`");
+            }
+        }
+        mysqli_query($conn, "SET FOREIGN_KEY_CHECKS = 1");
+    }
+    $ok = mysqli_multi_query($conn, $dump);
     do {
         if ($r = mysqli_store_result($conn)) mysqli_free_result($r);
     } while (mysqli_more_results($conn) && mysqli_next_result($conn));
