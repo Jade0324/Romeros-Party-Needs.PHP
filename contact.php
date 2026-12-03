@@ -19,7 +19,7 @@ require_once 'includes/header.php';
 <header class="page-header">
   <img
     class="page-header-bg"
-    src="assets/img/rpn-tbch-3.jpg"
+    <?php echo wide_photo('rpn-tbch-3.jpg'); ?>
     alt=""
   />
   <div class="container page-header-content">
@@ -47,6 +47,14 @@ require_once 'includes/header.php';
     Already know your date and what you need?
     <a href="book.php">Book online</a> to see live availability and reserve your items.
   </p>
+
+  <?php $contacts = business_contacts(); if ($contacts): ?>
+    <ul class="contact-direct">
+      <?php foreach ($contacts as $row): ?>
+        <li><?php echo business_contact_html($row); ?></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
 
   <form id="contactForm" class="js-validate" method="POST" action="contact.php" novalidate>
     <input type="hidden" name="contact_submit" value="1" />

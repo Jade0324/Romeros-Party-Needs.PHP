@@ -17,7 +17,20 @@ $stats = [
          FROM bookings b WHERE b.status IN ('pending','confirmed')"
     ),
     'inquiries' => (int) db_value($conn, "SELECT COUNT(*) FROM inquiries WHERE status = 'new'"),
+    'proofs' => (int) db_value($conn, "SELECT COUNT(*) FROM payment_proofs WHERE status = 'pending'"),
 ];
+
+// Payment screenshots customers sent that nobody has checked yet.
+$waitingProofs = db_all(
+    $conn,
+    "SELECT p.id, p.amount, p.method, p.created_at, b.id AS bid, b.reference, u.full_name
+     FROM payment_proofs p
+     JOIN bookings b ON b.id = p.booking_id
+     JOIN users u ON u.id = b.user_id
+     WHERE p.status = 'pending'
+     ORDER BY p.created_at, p.id
+     LIMIT 8"
+);
 
 // The crew's week: every setup in the next 7 days.
 $schedule = db_all(
@@ -72,10 +85,18 @@ require __DIR__ . '/../includes/admin-nav.php';
     <a class="btn-primary" href="<?php echo url('book.php'); ?>">+ New booking</a>
   </div>
 
-  <div class="stat-cards">
+  <div class="stat-cards stat-cards--3">
     <a class="stat-card" href="bookings.php?status=pending">
       <span class="stat-card-value"><?php echo $stats['pending']; ?></span>
       <span class="stat-card-label">Bookings to confirm</span>
+    </a>
+    <a class="stat-card<?php echo $stats['proofs'] ? ' stat-card--alert' : ''; ?>" href="<?php echo $waitingProofs ? 'booking.php?id=' . (int) $waitingProofs[0]['bid'] . '#proofs' : 'bookings.php'; ?>">
+      <span class="stat-card-value"><?php echo $stats['proofs']; ?></span>
+      <span class="stat-card-label">Payment proofs to check</span>
+    </a>
+    <a class="stat-card" href="inquiries.php">
+      <span class="stat-card-value"><?php echo $stats['inquiries']; ?></span>
+      <span class="stat-card-label">New inquiries</span>
     </a>
     <a class="stat-card" href="bookings.php?view=upcoming">
       <span class="stat-card-value"><?php echo $stats['upcoming']; ?></span>
@@ -89,10 +110,6 @@ require __DIR__ . '/../includes/admin-nav.php';
       <span class="stat-card-value"><?php echo peso($stats['outstanding']); ?></span>
       <span class="stat-card-label">Outstanding balance</span>
     </div>
-    <a class="stat-card" href="inquiries.php">
-      <span class="stat-card-value"><?php echo $stats['inquiries']; ?></span>
-      <span class="stat-card-label">New inquiries</span>
-    </a>
   </div>
 
   <div class="admin-grid">
@@ -120,6 +137,21 @@ require __DIR__ . '/../includes/admin-nav.php';
     </div>
 
     <div class="admin-side">
+      <?php if ($waitingProofs): ?>
+        <div class="panel panel--alert">
+          <h2 class="panel-title">Payment proofs to check</h2>
+          <ul class="plain-list">
+            <?php foreach ($waitingProofs as $wp): ?>
+              <li>
+                <a href="booking.php?id=<?php echo (int) $wp['bid']; ?>#proofs"><?php echo e($wp['reference']); ?></a> —
+                <strong><?php echo peso($wp['amount']); ?></strong> <?php echo e(PAYMENT_METHODS[$wp['method']] ?? $wp['method']); ?><br />
+                <span class="muted small"><?php echo e($wp['full_name']); ?> · sent <?php echo fmt_date($wp['created_at'], 'M j, g:i A'); ?></span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
+
       <div class="panel">
         <h2 class="panel-title">Appointments this week</h2>
         <?php if ($appointments): ?>

@@ -31,7 +31,7 @@ Roles are stored in `users.role`. Every request re-reads the role and `is_active
 |---|---|---|
 | 1.1 | Database schema, demo data, migrations | `db_setup/db.sql`, `db_setup/db-live.sql`, `db_setup/migrations/` |
 | 1.2 | Authentication & access control | `login.php`, `signup.php`, `logout.php`, `includes/functions.php` (`require_login`, `require_admin`, CSRF, sessions), `.htaccess` files |
-| 1.3 | Customer catalog & booking portal | `services.php`, `book.php`, `booking.php`, `account.php`, `appointment.php`, `api/*.php` |
+| 1.3 | Customer catalog & booking portal | `services.php`, `book.php`, `booking.php` (incl. payment screenshots), `proof.php`, `account.php`, `appointment.php`, `api/*.php` |
 | 1.4 | Administrator control panel | `admin/*.php` |
 | 1.5 | Deployment & QA | `admin/system.php`, `tests/run-tests.php`, `docs/DEPLOYMENT.md` |
 | 1.6 | Documentation | `README.md`, `GETTING-STARTED.md`, `docs/` |
@@ -85,6 +85,9 @@ erDiagram
     bookings ||--|{ booking_items : "contains"
     bookings ||--o{ booking_services : "includes"
     bookings ||--o{ payments : "is paid by"
+    bookings ||--o{ payment_proofs : "gets screenshots"
+    payment_proofs |o--o| payments : "becomes (when accepted)"
+    users ||--o{ payment_proofs : "sends / reviews"
     bookings ||--o{ booking_logs : "has history"
     bookings ||--o{ appointments : "may have"
     inventory_items ||--o{ booking_items : "is rented in"
@@ -155,6 +158,18 @@ erDiagram
         decimal amount
         enum method
         int recorded_by FK
+    }
+    payment_proofs {
+        int id PK
+        int booking_id FK
+        int uploaded_by FK
+        decimal amount
+        enum method
+        date paid_on
+        varchar image
+        enum status
+        int payment_id FK
+        int reviewed_by FK
     }
     booking_logs {
         int id PK
@@ -299,12 +314,32 @@ Payment status is derived (not stored): **unpaid** (0), **partial** (< total), *
 
 Index `idx_pay_date (paid_at)` keeps the dashboard's "collected this month" and the Reports page fast.
 
+### `payment_proofs`: payment screenshots sent by customers (v1.3)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| id | INT UNSIGNED | PK | |
+| booking_id | INT UNSIGNED | FK → bookings.id, CASCADE | |
+| uploaded_by | INT UNSIGNED | FK → users.id, SET NULL | The customer who sent it |
+| amount | DECIMAL(10,2) | > 0 and ≤ balance when sent | What the customer says they paid |
+| method | ENUM('gcash','bank_transfer') | | Cash is recorded by the admin directly |
+| reference_no | VARCHAR(100) | *NULL* | From the receipt |
+| paid_on | DATE | today or up to 90 days back | |
+| image | VARCHAR(255) | required | Path in `private-uploads/proofs/` (blocked from the web; shown through `proof.php`) |
+| note | VARCHAR(255) | *NULL* | Customer's note, e.g. "Down payment" |
+| status | ENUM('pending','accepted','rejected') | default pending | |
+| review_note | VARCHAR(255) | *NULL*; required when rejected | Reason shown to the customer |
+| payment_id | INT UNSIGNED | FK → payments.id, SET NULL | The payment created when it was accepted |
+| reviewed_by / reviewed_at | INT UNSIGNED / DATETIME | FK → users.id, SET NULL | Admin who decided, and when |
+| created_at | TIMESTAMP | auto | |
+
+Index `idx_proof_status (status, created_at)` serves the dashboard's "payment proofs to check". At most `MAX_PENDING_PROOFS` (3) can wait per booking; a customer can remove one until it's reviewed.
+
 ### `booking_logs`: timeline / audit trail
 | Column | Type | Rules | Description |
 |---|---|---|---|
 | id | INT UNSIGNED | PK | |
 | booking_id | INT UNSIGNED | FK → bookings.id, CASCADE | |
-| action | VARCHAR(50) | | created, confirmed, payment, updated, appointment, cancelled, completed, pending (restored) |
+| action | VARCHAR(50) | | created, confirmed, payment, updated, appointment, cancelled, completed, pending (restored), proof, proof_rejected, proof_withdrawn |
 | note | VARCHAR(255) | *NULL* | Human-readable line shown in the timeline |
 | created_by | INT UNSIGNED | FK → users.id, SET NULL | Who did it |
 | created_at | TIMESTAMP | auto | |
@@ -373,6 +408,7 @@ stateDiagram-v2
 
 Appointments: `scheduled → completed | cancelled` (admin can reopen if the slot is still free).
 Inquiries: `new → replied → closed` (any can be reopened).
+Payment proofs: `pending → accepted` (creates the payment) `| rejected` (with a reason); a pending proof can be removed by its customer.
 
 ## 8. Business rules (`includes/config.php`)
 
@@ -389,6 +425,8 @@ Inquiries: `new → replied → closed` (any can be reopened).
 | Login throttling | 5 failures per email or IP → 15-minute lock |
 | Idle logout | 120 minutes |
 | Photo uploads | JPG/PNG/WebP, ≤ 2 MB, content-checked, random file names |
+| Payment screenshots | GCash / bank transfer only, ≤ balance, date not in the future, ≤ 3 waiting per booking; accepting can't exceed the balance |
+| Contact & payment details | `BUSINESS_PHONE`, `BUSINESS_EMAIL`, `BUSINESS_ADDRESS`, `BUSINESS_FACEBOOK`, `PAYMENT_DETAILS` (shown once filled in) |
 
 ## 9. Page and endpoint map
 
@@ -399,14 +437,16 @@ Inquiries: `new → replied → closed` (any can be reopened).
 | `contact.php` | public | Inquiry form |
 | `signup.php`, `login.php`, `logout.php` | public | Accounts |
 | `book.php` | customer/admin | New booking; `?edit=REF` edits an existing one |
-| `booking.php?ref=REF` | owner/admin | Booking details, cancel, print slip |
+| `booking.php?ref=REF` | owner/admin | Booking details, cancel, print slip, send / remove a payment screenshot |
+| `proof.php?id=` | owner/admin | Shows one payment screenshot (404 for anyone else; not cached) |
+| *any missing page* | public | `404.php`, the site's "Page not found" (rewrite rule in `.htaccess`) |
 | `account.php` | customer | Bookings, appointments, messages, profile, password |
 | `appointment.php` | customer | Book an appointment slot |
 | `api/availability.php?date=&exclude=` | public* | JSON: free stock and service slots on a date (`exclude` only honoured for the booking's owner/admin) |
 | `api/calendar.php?month=YYYY-MM` | public | JSON: open/limited/full/blocked per day |
 | `api/slots.php?date=` | public | JSON: free appointment times |
 | `admin/index.php` | admin | Dashboard |
-| `admin/bookings.php`, `admin/booking.php?id=` | admin | Bookings list (50 per page, `?export=csv` downloads the filtered list) and full management |
+| `admin/bookings.php`, `admin/booking.php?id=` | admin | Bookings list (50 per page, `?export=csv` downloads the filtered list) and full management, incl. accepting / rejecting payment screenshots |
 | `admin/calendar.php?day=` | admin | Month calendar, day plan, truck load list, blocked dates |
 | `admin/inventory.php`, `admin/categories.php`, `admin/services.php` | admin | Catalog and stock management |
 | `admin/appointments.php`, `admin/inquiries.php`, `admin/customers.php` | admin | Lists and status updates |
@@ -428,6 +468,8 @@ Inquiries: `new → replied → closed` (any can be reopened).
 | Lock-out | Admins can't demote or deactivate themselves; the last active admin can't be removed |
 | Direct file access | `.htaccess` denies `includes/`, `db_setup/`, `tests/`, `*.sql`, `*.md`, dotfiles, and folder listings |
 | Malicious uploads | MIME checked from file contents (`finfo`) + `getimagesize`, size limit, random names, and scripts can never execute in `assets/uploads/` |
+| Leaked payment receipts | Screenshots live in `private-uploads/` (denied by `.htaccess`, never linked directly); `proof.php` checks the viewer owns the booking or is an admin, answers 404 otherwise, and sends `Cache-Control: private, no-store` |
+| Double-recording a payment | Accepting a proof locks the booking and the proof (`FOR UPDATE`) and refuses one that was already reviewed |
 | Information leaks on live site | `$app_env = "production"` hides PHP errors and connection details from visitors |
 | Open redirects | `?next=` after login only accepts paths inside the site |
 | Content sniffing, click-jacking, referrer leaks | Every page sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin` and a `Permissions-Policy` |

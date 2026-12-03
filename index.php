@@ -9,18 +9,18 @@ require_once 'includes/header.php';
       <div class="hero-slides">
         <img
           class="hero-slide is-active"
-          src="assets/img/rpn-tbch-4.jpg"
+          <?php echo wide_photo('rpn-tbch-4.jpg'); ?>
           alt="Elegant banquet hall setup by Romero's Party Needs"
         />
         <img
           class="hero-slide"
-          src="assets/img/sf-org.jpg"
+          <?php echo wide_photo('sf-org.jpg'); ?>
           alt="Coordinators with a newlywed couple"
           decoding="async"
         />
         <img
           class="hero-slide"
-          src="assets/img/sf-host.jpg"
+          <?php echo wide_photo('sf-host.jpg'); ?>
           alt="Event host on stage at a party"
           decoding="async"
         />
@@ -51,6 +51,7 @@ require_once 'includes/header.php';
         <button type="button" class="hero-dot is-active" aria-label="Show slide 1" aria-current="true"></button>
         <button type="button" class="hero-dot" aria-label="Show slide 2"></button>
         <button type="button" class="hero-dot" aria-label="Show slide 3"></button>
+        <button type="button" class="hero-pause" aria-label="Pause slideshow" hidden></button>
       </div>
     </header>
 

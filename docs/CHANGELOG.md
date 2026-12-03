@@ -4,6 +4,64 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.3 — Design merge finished + customers send payment screenshots (Dec 3, 2026)
+
+Branch: `romerojohndavidbranch` (main left as it is) · Tests: **170 of 170 passing** (172 with PHP's GD extension on; 36 new) · No new PHP warnings.
+
+### 1. Finishing the design merge
+The three "to improve next" items from v1.2, plus a few loose ends found while reviewing every page.
+
+| What | Before | Now |
+|---|---|---|
+| **Sharper full-width photos** | Hero slides and page headers used the 1200 px copies from v1.1, blurry on big or high-density screens. Two header photos were portrait, scaled up to fill a wide band | Larger copies in `assets/img/hero/` made from the original uploads (1920 px for the two event photos, the full 1440 px banquet hall, landscape crops for the two poolside photos). `wide_photo('name.jpg')` prints `src` + `srcset` + `sizes`, so phones still get the small file and big screens the sharp one |
+| **Contact details** | Footer had a placeholder comment | New settings in `includes/config.php`: `BUSINESS_PHONE`, `BUSINESS_EMAIL`, `BUSINESS_ADDRESS`, `BUSINESS_FACEBOOK`. Each one that's filled in shows in the footer (every page) and on the Contact page. **Left empty on purpose** (no made-up numbers); Admin → System shows a warning until one is set |
+| **Mistyped addresses** | Apache's plain "Not Found" page | `404.php`, the site's own "Page not found" (solid navbar, same design as the other error pages). A rewrite rule at the end of `.htaccess` sends missing pages there; real files are untouched, and missing images/CSS still get a short plain 404. Works in any folder, unlike `ErrorDocument` |
+| **Slideshow** | Moved every 6.5 s with no way to stop it | Round **pause / play** button next to the slide dots (needed for accessibility when something moves on its own). Hidden when the visitor's device asks for reduced motion (nothing moves then). The slideshow also pauses while the tab is in the background |
+| **Booking slip printing** | Printed the "← My bookings" link and the title's gold rule | Hidden on paper, along with the new upload form and screenshot thumbnails |
+| **Tables on phones** | The items table on a booking ran off the right edge | Wide tables scroll inside their panel |
+| **Leftover CSS** | Rules for things no page uses any more | Removed `.awning`, `.nav-user` and three unused colour aliases (`--cream`, `--teal`, `--teal-dark`); checked with a script that every remaining class is used |
+
+### 2. New feature: customers send a payment screenshot
+Most customers pay the down payment by GCash or bank transfer and then send the screenshot in chat. Now it goes straight onto the booking.
+
+**Customer** (booking page): *"Paid by GCash or bank transfer? Send us the screenshot"* opens a short form: amount (pre-filled with the down payment, or the balance after the first payment), GCash / bank transfer, date paid, reference no., note, and the screenshot (JPG/PNG/WebP, ≤ 2 MB). The proof then shows as **Waiting for review**, **Accepted** or **Not accepted** with the admin's reason. A waiting proof can be removed. If `PAYMENT_DETAILS` is set in `config.php` (GCash number, bank account), it's shown above the form.
+
+**Admin**: the dashboard has a **Payment proofs to check** card and list. On the booking, each proof shows the screenshot (click for full size), the claimed amount, method, reference and note, with:
+* **Accept & record payment**: creates the payment with the method and reference copied over (the amount can be corrected first; never more than the balance). Payment status becomes partial/paid as usual.
+* **Reject**: needs a reason, which the customer sees on their booking.
+
+Both write to the booking's timeline.
+
+**Rules and safety**
+* Only GCash / bank transfer (cash is recorded by hand as before), amount > 0 and ≤ balance, date not in the future (≤ 90 days back), at most 3 waiting per booking, no proofs for cancelled or fully paid bookings.
+* Screenshots show names and account numbers, so they are **not** in the public uploads folder: they go to `private-uploads/proofs/`, which `.htaccess` blocks completely. `proof.php?id=` shows one only to the booking's owner or an admin (404 for anyone else, never cached).
+* Same upload checks as admin photos (real image content, random file name, shrunk if GD is on).
+* Accepting locks the booking and the proof, so two admins clicking at once can't record the money twice.
+* Demo data: Maria's debut has one proof waiting (`private-uploads/proofs/demo-receipt.png`, an image clearly labelled "SAMPLE ONLY · DEMO DATA").
+
+### Database
+* New table `payment_proofs` (data dictionary in [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md#payment_proofs-payment-screenshots-sent-by-customers-v13)).
+* `db_setup/migrations/004_payment_proofs.sql` for existing databases (only adds the table). **Your local database already has it** (applied on Dec 3 after a backup; your bookings and accounts were not touched).
+* `db.sql` / `db-live.sql` (regenerated) include the table and the demo proof; `clear-demo-data.sql` clears proofs too. `db-live.sql` and `clear-demo-data.sql` were checked on scratch databases (14 tables; nothing left but the admin and the catalog).
+
+### Verified
+* **170 / 170** tests, two new sections:
+  * *Finishing the design merge* (7): 404 page and status code (also inside `/admin`), plain 404 for missing images, `srcset` on the slides and headers, pause button, footer contact block only when set.
+  * *Payment proofs* (29): form shown; missing file, fake image, amount over the balance, future date and cash refused; saved as waiting in the private folder with a timeline entry; direct file link 403 and folder listing blocked; `proof.php` for guest (login), owner (image, `no-store`), another customer (404) and admin; dashboard card; reject needs a reason; accept over the balance refused; accept records the payment with method and reference; can't be recorded twice; accepted proof can't be removed; rejection reason shown to the customer; waiting proof removed with its file; limit of 3; no form on a fully paid booking; System check green.
+* Every new or changed screen checked in screenshots at desktop and phone width, including the print view (print media emulated) and the contact block with sample values (put back to empty afterwards).
+* `docs/screenshots/` retaken on the demo data (two new: 17, 18). The real database was backed up first and restored afterwards; checksums of all 14 tables identical.
+
+### Files
+* **New:** `404.php`, `proof.php`, `private-uploads/` (`.htaccess`, `proofs/.gitkeep`, `proofs/demo-receipt.png`), `assets/img/hero/*.jpg`, `db_setup/migrations/004_payment_proofs.sql`, `docs/screenshots/17-…`, `18-…`
+* **Changed:** `booking.php`, `admin/booking.php`, `admin/index.php`, `admin/system.php`, `includes/config.php`, `includes/functions.php` (`wide_photo()`, `business_contacts()`, upload helpers take a folder), `includes/booking-functions.php` (proof helpers, `review_payment_proof()`), `includes/footer.php`, `index.php`, `about.php`, `services.php`, `contact.php`, `assets/css/style.css`, `assets/js/script.js`, `.htaccess`, `.gitignore`, `db_setup/*.sql`, `tests/run-tests.php`, docs
+
+### Still open
+* Fill in the real contact details and `PAYMENT_DETAILS` in `includes/config.php` (Admin → System reminds you).
+* The About page story is still Tomas's placeholder text.
+* Customers aren't notified by email or SMS when a proof is accepted or rejected; they see it the next time they open the booking.
+
+---
+
 ## v1.2 — Tomas's frontend design, across the whole system (Dec 3, 2026)
 
 Branch: `romerojohndavidbranch` · Merged: `FRONTEND` (Tomas, commit `1c76d95` "Frontend Initialization") · Tests: **134 of 134 passing** (8 new) · No new PHP warnings.

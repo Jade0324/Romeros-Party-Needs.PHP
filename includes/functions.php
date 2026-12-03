@@ -125,6 +125,61 @@ function asset(string $path): string
     return url($path) . (is_file($file) ? '?v=' . filemtime($file) : '');
 }
 
+/**
+ * src + srcset + sizes for a full-width photo (hero slides, page headers).
+ * Phones and normal screens get the regular 1200px file in assets/img/;
+ * wide or high-density screens get the larger copy in assets/img/hero/
+ * when there is one. Widths are read from the files themselves.
+ */
+function wide_photo(string $name): string
+{
+    static $cache = [];
+    if (!isset($cache[$name])) {
+        $dir = __DIR__ . '/../assets/img/';
+        $attrs = 'src="' . e(url('assets/img/' . $name)) . '"';
+        $small = @getimagesize($dir . $name);
+        $large = @getimagesize($dir . 'hero/' . $name);
+        if ($small && $large && $large[0] > $small[0]) {
+            $attrs .= ' srcset="' . e(url('assets/img/' . $name)) . ' ' . $small[0] . 'w, '
+                . e(url('assets/img/hero/' . $name)) . ' ' . $large[0] . 'w" sizes="100vw"';
+        }
+        $cache[$name] = $attrs;
+    }
+    return $cache[$name];
+}
+
+/**
+ * The business contact details from config.php that are filled in, as
+ * [label, text, link-or-null] rows (empty ones are skipped).
+ */
+function business_contacts(): array
+{
+    $rows = [];
+    if (BUSINESS_PHONE !== '') {
+        $rows[] = ['Phone', BUSINESS_PHONE, 'tel:' . preg_replace('/[^0-9+]/', '', BUSINESS_PHONE)];
+    }
+    if (BUSINESS_EMAIL !== '') {
+        $rows[] = ['Email', BUSINESS_EMAIL, 'mailto:' . BUSINESS_EMAIL];
+    }
+    if (BUSINESS_FACEBOOK !== '') {
+        $rows[] = ['Facebook', 'Message us on Facebook', BUSINESS_FACEBOOK];
+    }
+    if (BUSINESS_ADDRESS !== '') {
+        $rows[] = ['Address', BUSINESS_ADDRESS, null];
+    }
+    return $rows;
+}
+
+/** One contact row as HTML: "<span>Label</span> <a>text</a>". */
+function business_contact_html(array $row): string
+{
+    [$label, $text, $href] = $row;
+    $value = $href === null
+        ? e($text)
+        : '<a href="' . e($href) . '"' . (str_starts_with($href, 'http') ? ' target="_blank" rel="noopener"' : '') . '>' . e($text) . '</a>';
+    return '<span class="contact-label">' . e($label) . '</span> ' . $value;
+}
+
 function redirect(string $path): void
 {
     header('Location: ' . url($path));
@@ -391,8 +446,9 @@ function pagination_links(int $page, int $perPage, int $total, array $query = []
  * Returns ['path' => 'assets/uploads/abc.jpg'] on success,
  *         ['path' => null] if no file was chosen,
  *         ['error' => 'message'] if the file was rejected.
+ * $uploadDir: UPLOAD_DIR (public photos) or PROOF_DIR (private payment proofs).
  */
-function save_uploaded_image(string $field): array
+function save_uploaded_image(string $field, string $uploadDir = UPLOAD_DIR): array
 {
     $file = $_FILES[$field] ?? null;
     if (!$file || $file['error'] === UPLOAD_ERR_NO_FILE) {
@@ -412,7 +468,7 @@ function save_uploaded_image(string $field): array
         return ['error' => 'Please upload a JPG, PNG or WebP photo.'];
     }
 
-    $dir = __DIR__ . '/../' . UPLOAD_DIR;
+    $dir = __DIR__ . '/../' . $uploadDir;
     if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
         return ['error' => 'The uploads folder is missing and could not be created.'];
     }
@@ -422,7 +478,7 @@ function save_uploaded_image(string $field): array
         return ['error' => 'The uploads folder is not writable.'];
     }
     shrink_image($dir . $name, $mime);
-    return ['path' => UPLOAD_DIR . $name];
+    return ['path' => $uploadDir . $name];
 }
 
 /**
@@ -469,9 +525,9 @@ function shrink_image(string $path, string $mime, int $maxSide = UPLOAD_MAX_SIDE
 }
 
 /** Delete a photo we uploaded earlier (never touches the built-in assets/img). */
-function delete_uploaded_image(?string $path): void
+function delete_uploaded_image(?string $path, string $uploadDir = UPLOAD_DIR): void
 {
-    if ($path && strpos($path, UPLOAD_DIR) === 0 && preg_match('/^[a-f0-9]+\.(jpg|png|webp)$/', basename($path))) {
+    if ($path && strpos($path, $uploadDir) === 0 && preg_match('/^[a-f0-9]+\.(jpg|png|webp)$/', basename($path))) {
         @unlink(__DIR__ . '/../' . $path);
     }
 }

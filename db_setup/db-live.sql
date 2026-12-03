@@ -19,6 +19,7 @@
 SET NAMES utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS payment_proofs;
 DROP TABLE IF EXISTS booking_logs;
 DROP TABLE IF EXISTS payments;
 DROP TABLE IF EXISTS appointments;
@@ -180,6 +181,32 @@ CREATE TABLE payments (
   CONSTRAINT fk_pay_user    FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+-- Payment screenshots customers send (GCash / bank transfer). An admin checks
+-- each one, then records it as a payment (payment_id) or rejects it with a
+-- reason the customer can see. The image itself is in private-uploads/.
+CREATE TABLE payment_proofs (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  booking_id   INT UNSIGNED NOT NULL,
+  uploaded_by  INT UNSIGNED NULL,
+  amount       DECIMAL(10,2) NOT NULL,
+  method       ENUM('gcash','bank_transfer') NOT NULL,
+  reference_no VARCHAR(100) NULL,
+  paid_on      DATE NOT NULL,
+  image        VARCHAR(255) NOT NULL,
+  note         VARCHAR(255) NULL,
+  status       ENUM('pending','accepted','rejected') NOT NULL DEFAULT 'pending',
+  review_note  VARCHAR(255) NULL,
+  payment_id   INT UNSIGNED NULL,
+  reviewed_by  INT UNSIGNED NULL,
+  reviewed_at  DATETIME NULL,
+  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_proof_status (status, created_at),
+  CONSTRAINT fk_proof_booking  FOREIGN KEY (booking_id)  REFERENCES bookings(id) ON DELETE CASCADE,
+  CONSTRAINT fk_proof_user     FOREIGN KEY (uploaded_by) REFERENCES users(id)    ON DELETE SET NULL,
+  CONSTRAINT fk_proof_payment  FOREIGN KEY (payment_id)  REFERENCES payments(id) ON DELETE SET NULL,
+  CONSTRAINT fk_proof_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id)    ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 -- Timeline of everything that happened to a booking (shown to customer + admin).
 CREATE TABLE booking_logs (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -311,7 +338,14 @@ INSERT INTO booking_logs (booking_id, action, note, created_by, created_at) VALU
 (3, 'completed', 'Event done, items returned', 1, DATE_SUB(NOW(), INTERVAL 19 DAY)),
 (4, 'created',   'Booking submitted online', 3, DATE_SUB(NOW(), INTERVAL 3 DAY)),
 (4, 'confirmed', 'Confirmed by admin',       1, DATE_SUB(NOW(), INTERVAL 2 DAY)),
-(4, 'payment',   'Payment of 10,000.00 recorded (bank_transfer)', 1, DATE_SUB(NOW(), INTERVAL 1 DAY));
+(4, 'payment',   'Payment of 10,000.00 recorded (bank_transfer)', 1, DATE_SUB(NOW(), INTERVAL 1 DAY)),
+(4, 'proof',     'Proof of payment sent: ₱5,000.00 by GCash (ref DEMO-0001) — waiting for review', 3, DATE_SUB(NOW(), INTERVAL 2 HOUR));
+
+-- One payment screenshot waiting for the admin to check (Maria's second
+-- payment), so the dashboard shows the review flow. The image is a plainly
+-- labelled sample: private-uploads/proofs/demo-receipt.png.
+INSERT INTO payment_proofs (booking_id, uploaded_by, amount, method, reference_no, paid_on, image, note, created_at) VALUES
+(4, 3, 5000.00, 'gcash', 'DEMO-0001', CURDATE(), 'private-uploads/proofs/demo-receipt.png', 'Second payment', DATE_SUB(NOW(), INTERVAL 2 HOUR));
 
 INSERT INTO appointments (user_id, booking_id, purpose, appointment_date, appointment_time, notes, status) VALUES
 (3, 2, 'Planning consultation',     DATE_ADD(CURDATE(), INTERVAL 5 + (DAYOFWEEK(DATE_ADD(CURDATE(), INTERVAL 5 DAY)) = 1) DAY), '10:30', 'Discuss reception layout.', 'scheduled'),

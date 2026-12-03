@@ -254,6 +254,12 @@ function get_booking_details(mysqli $conn, int $bookingId): ?array
         "i",
         [$bookingId]
     );
+    $booking['proofs'] = db_all(
+        $conn,
+        "SELECT * FROM payment_proofs WHERE booking_id = ? ORDER BY created_at DESC, id DESC",
+        "i",
+        [$bookingId]
+    );
 
     $booking['amount_paid'] = array_sum(array_column($booking['payments'], 'amount'));
     $booking['balance'] = max(0, (float) $booking['total_amount'] - $booking['amount_paid']);
@@ -304,6 +310,96 @@ function customer_can_cancel(array $booking): bool
 {
     $cutoff = date('Y-m-d', strtotime('+' . CANCEL_CUTOFF_DAYS . ' days'));
     return in_array($booking['status'], ['pending', 'confirmed'], true) && $booking['event_date'] >= $cutoff;
+}
+
+// --------------------------------------------------------------------------
+// Payment proofs (customers send a GCash / bank screenshot, admin reviews)
+// --------------------------------------------------------------------------
+
+/** Can the customer send a payment screenshot for this booking? */
+function customer_can_send_proof(array $booking): bool
+{
+    return $booking['status'] !== 'cancelled' && $booking['balance'] > 0;
+}
+
+/** Status pill for a proof, in the customer's words. */
+function proof_badge(string $status): string
+{
+    $map = [
+        'pending'  => ['pending', 'Waiting for review'],
+        'accepted' => ['paid', 'Accepted'],
+        'rejected' => ['unpaid', 'Not accepted'],
+    ];
+    [$class, $label] = $map[$status] ?? ['pending', ucfirst($status)];
+    return '<span class="status-badge status-' . $class . '">' . $label . '</span>';
+}
+
+/**
+ * Admin decision on a proof: 'accept' records it as a payment (for $amount,
+ * which the admin may correct), 'reject' sends it back with $note as the
+ * reason. Returns an error message, or null when it worked.
+ */
+function review_payment_proof(mysqli $conn, int $bookingId, int $proofId, string $decision, float $amount, string $note, int $adminId): ?string
+{
+    if (!in_array($decision, ['accept', 'reject'], true)) {
+        return 'Unknown action.';
+    }
+    $note = mb_substr($note, 0, 180);   // fits the payment note and timeline columns
+    if ($decision === 'reject' && $note === '') {
+        return 'Tell the customer why the proof is not accepted (they see the reason).';
+    }
+
+    mysqli_begin_transaction($conn);
+    // Lock the booking so two admins can't record the same money twice.
+    $booking = db_one($conn, "SELECT id, status, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+    $proof = db_one($conn, "SELECT * FROM payment_proofs WHERE id = ? AND booking_id = ? FOR UPDATE", "ii", [$proofId, $bookingId]);
+    if (!$booking || !$proof) {
+        mysqli_rollback($conn);
+        return 'That proof of payment was not found.';
+    }
+    if ($proof['status'] !== 'pending') {
+        mysqli_rollback($conn);
+        return 'That proof of payment was already reviewed.';
+    }
+    $method = PAYMENT_METHODS[$proof['method']] ?? $proof['method'];
+
+    if ($decision === 'reject') {
+        db_exec(
+            $conn,
+            "UPDATE payment_proofs SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+            "sii",
+            [$note, $adminId, $proofId]
+        );
+        add_booking_log($conn, $bookingId, 'proof_rejected', 'Proof of payment (' . peso($proof['amount']) . ", $method) not accepted — $note", $adminId);
+        mysqli_commit($conn);
+        return null;
+    }
+
+    $balance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
+    if ($booking['status'] === 'cancelled') {
+        mysqli_rollback($conn);
+        return "Cancelled bookings can't take payments. Reject the proof instead.";
+    }
+    $amount = round($amount, 2);
+    if ($amount <= 0 || $amount > $balance + 0.001) {
+        mysqli_rollback($conn);
+        return 'Enter an amount between ' . peso(0.01) . ' and the balance of ' . peso($balance) . '.';
+    }
+    $paymentId = db_exec(
+        $conn,
+        "INSERT INTO payments (booking_id, amount, method, reference_no, notes, paid_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "idssssi",
+        [$bookingId, $amount, $proof['method'], $proof['reference_no'], "From the customer's proof of payment" . ($note !== '' ? " — $note" : ''), $proof['paid_on'] . ' ' . date('H:i:s'), $adminId]
+    );
+    db_exec(
+        $conn,
+        "UPDATE payment_proofs SET status = 'accepted', review_note = ?, payment_id = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+        "siii",
+        [$note !== '' ? $note : null, $paymentId, $adminId, $proofId]
+    );
+    add_booking_log($conn, $bookingId, 'payment', 'Payment of ' . number_format($amount, 2) . " received ($method) — proof of payment checked", $adminId);
+    mysqli_commit($conn);
+    return null;
 }
 
 // --------------------------------------------------------------------------

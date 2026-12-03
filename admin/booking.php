@@ -85,6 +85,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back);
     }
 
+    // ---- Review a customer's payment screenshot ------------------------
+    if ($action === 'proof_accept' || $action === 'proof_reject') {
+        $proofId = (int) ($_POST['proof_id'] ?? 0);
+        $decision = $action === 'proof_accept' ? 'accept' : 'reject';
+        $error = review_payment_proof($conn, $id, $proofId, $decision, (float) ($_POST['amount'] ?? 0), post_str('review_note'), $adminId);
+        if ($error) {
+            flash('error', $error);
+        } else {
+            flash('success', $decision === 'accept'
+                ? 'Payment of ' . peso(round((float) $_POST['amount'], 2)) . ' recorded from the proof.'
+                : 'Proof of payment rejected. The customer sees your reason on their booking page.');
+        }
+        redirect($back);
+    }
+
     // ---- Reschedule / edit event details ---------------------------------
     if ($action === 'schedule') {
         $newDate = clean_date(post_str('event_date'));
@@ -263,8 +278,45 @@ require __DIR__ . '/../includes/admin-nav.php';
         </table>
       <?php endif; ?>
 
+      <?php if ($booking['proofs']): $waitingProofs = array_filter($booking['proofs'], fn ($p) => $p['status'] === 'pending'); ?>
+        <h3 class="panel-subtitle" id="proofs">Payment proofs from the customer
+          <?php if ($waitingProofs): ?><span class="count-pill"><?php echo count($waitingProofs); ?> to check</span><?php endif; ?>
+        </h3>
+        <ul class="proof-list">
+          <?php foreach ($booking['proofs'] as $pr): ?>
+            <li class="proof-item<?php echo $pr['status'] === 'pending' ? ' is-waiting' : ''; ?>">
+              <a class="proof-thumb" href="<?php echo url('proof.php?id=' . (int) $pr['id']); ?>" target="_blank" rel="noopener" title="Open full size">
+                <img src="<?php echo url('proof.php?id=' . (int) $pr['id']); ?>" alt="Payment screenshot from the customer" loading="lazy" />
+              </a>
+              <div class="proof-info">
+                <strong><?php echo peso($pr['amount']); ?></strong> · <?php echo e(PAYMENT_METHODS[$pr['method']] ?? $pr['method']); ?>
+                <?php if ($pr['reference_no']): ?><span class="muted small">ref <?php echo e($pr['reference_no']); ?></span><?php endif; ?>
+                <br /><span class="muted small">Paid <?php echo fmt_date($pr['paid_on'], 'M j, Y'); ?> · sent <?php echo fmt_date($pr['created_at'], 'M j, g:i A'); ?></span>
+                <?php if ($pr['note']): ?><br /><span class="small">&ldquo;<?php echo e($pr['note']); ?>&rdquo;</span><?php endif; ?>
+                <br /><?php echo proof_badge($pr['status']); ?>
+                <?php if ($pr['review_note']): ?><span class="small proof-reason"><?php echo e($pr['review_note']); ?></span><?php endif; ?>
+
+                <?php if ($pr['status'] === 'pending'): ?>
+                  <form method="POST" class="proof-review">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="proof_id" value="<?php echo (int) $pr['id']; ?>" />
+                    <div class="time-row">
+                      <div class="form-row"><label>Amount received</label><input type="number" name="amount" step="0.01" min="0.01" value="<?php echo e(number_format(min((float) $pr['amount'], $booking['balance']), 2, '.', '')); ?>" /></div>
+                      <div class="form-row"><label>Note / reason</label><input type="text" name="review_note" maxlength="180" placeholder="Required when rejecting" /></div>
+                    </div>
+                    <button type="submit" name="action" value="proof_accept" class="btn-primary" <?php echo $booking['status'] === 'cancelled' || $booking['balance'] <= 0 ? 'disabled' : ''; ?>>Accept &amp; record payment</button>
+                    <button type="submit" name="action" value="proof_reject" class="btn-danger-link">Reject</button>
+                  </form>
+                <?php endif; ?>
+              </div>
+            </li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+
       <?php if ($booking['status'] !== 'cancelled' && $booking['balance'] > 0): ?>
         <form method="POST" class="compact-form payment-form">
+          <?php if ($booking['proofs']): ?><h3 class="panel-subtitle panel-subtitle--flush">Record a payment by hand</h3><?php endif; ?>
           <?php echo csrf_field(); ?>
           <input type="hidden" name="action" value="payment" />
           <div class="time-row">

@@ -48,7 +48,7 @@ Note the number in the **Port(s)** column for MySQL: usually `3306`, sometimes `
 1. Go to <http://localhost/phpmyadmin>
 2. Click the **Import** tab.
 3. Choose the file `db_setup/db.sql` from the project folder and click **Import** (bottom of the page).
-4. You should now see a database called **`romeros_party_db`** with 13 tables.
+4. You should now see a database called **`romeros_party_db`** with 14 tables.
 
 ### Step 4: Match the MySQL port
 Open `includes/db.php` and make `$db_port` match the port from Step 2:
@@ -64,7 +64,7 @@ If you see the home page with the **Book now** button, you're done. 🎉
 
 ### Step 6 (optional): Check everything automatically
 * Log in as the admin (below) and open **Admin → System**. It should say **0 problems**.
-* Or run the automated test suite (134 checks, about 30 seconds) from a terminal in the project folder:
+* Or run the automated test suite (170 checks, about a minute) from a terminal in the project folder:
   ```
   C:\xampp\php\php.exe tests\run-tests.php --reset
   ```
@@ -80,7 +80,7 @@ If you see the home page with the **Book now** button, you're done. 🎉
 |---|---|---|---|
 | Admin (the family) | `admin@romerospartyneeds.com` | `admin123` | Dashboard, confirming bookings, payments, calendar, stock |
 | Customer | `juan@example.com` | `customer123` | Has a confirmed birthday with a payment, plus an appointment |
-| Customer | `maria@example.com` | `customer123` | Has a pending wedding and a debut |
+| Customer | `maria@example.com` | `customer123` | Has a pending wedding and a debut (with a payment screenshot waiting for review) |
 
 You can also **Sign up** as a brand-new customer.
 
@@ -97,6 +97,7 @@ You can also **Sign up** as a brand-new customer.
 6. **Log out, log in as Admin.** The dashboard shows your new booking waiting to be confirmed.
 7. Open it from **Bookings**. **Confirm** it, then **record a payment**. Go back to Juan's account: the status, payment and timeline have all updated.
 8. Open **Calendar** and click that day. The **Day plan** lists every setup in time order and the **truck load list** of everything that has to go out.
+9. **Payment proofs:** the dashboard shows *1 payment proof to check* (Maria's GCash screenshot, a labelled sample). Open it, click the thumbnail to see it full size, then **Accept & record payment**. Maria's balance drops by ₱5,000 and her timeline says the payment was received. (As Juan, open your booking → *Paid by GCash or bank transfer? Send us the screenshot* to send one yourself.)
 
 ### Full test checklist
 Use this to check that every feature works. Each line says what to do → what should happen.
@@ -117,12 +118,18 @@ Use this to check that every feature works. Each line says what to do → what s
 - [ ] Try to book an appointment for a booking on a date *after* its event → refused
 - [ ] Cancel a booking → its items become available again on that date (check with *Check availability* on Services)
 - [ ] Send a message on **Contact** while logged in → it appears under *Your messages* in My bookings
-- [ ] **Print booking slip** → clean printable page without the menu
+- [ ] **Print booking slip** → clean printable page without the menu, buttons or upload form
+- [ ] Booking page → *Send us the screenshot* → send a GCash screenshot → it shows as **Waiting for review**; **Remove** takes it back
+- [ ] Send a proof for more than the balance, with a date in the future, or with a text file renamed `.png` → refused
+- [ ] Copy the screenshot's address (right-click the thumbnail → *Open image in new tab*) and open it while logged in as another customer → "Not found"
+- [ ] Mistype an address, e.g. `http://localhost/WebDevActivity/abc` → the site's own **Page not found** page
 - [ ] My bookings → **Change password** with a wrong current password → refused
 - [ ] Log in with a wrong password 5 times → the 6th attempt is locked for 15 minutes, even with the right password
 
 **Admin side** (log in as admin)
-- [ ] Dashboard numbers: bookings to confirm, money collected this month, outstanding balance, new inquiries
+- [ ] Dashboard numbers: bookings to confirm, payment proofs to check, new inquiries, money collected this month, outstanding balance
+- [ ] Booking with a payment proof → **Reject** without a reason → refused; with a reason → the customer sees *Not accepted* and the reason
+- [ ] Booking with a payment proof → **Accept & record payment** → the payment appears (method and reference copied), the balance drops, the proof can't be accepted twice
 - [ ] Bookings → filter by status, search by name or reference
 - [ ] Booking → **Confirm** → status changes and the customer's timeline shows it
 - [ ] Booking → **Record payment** → status becomes *Partial* or *Paid*; paying more than the balance is refused
@@ -188,6 +195,7 @@ The XAMPP dashboard is still at <http://localhost/dashboard/>.
 |---|---|
 | Change prices, stock, services | **Admin → Inventory / Services** (no code needed) |
 | Change fees, crew capacity, notice period, appointment times | `includes/config.php` |
+| Add the business phone, email, address, Facebook page and GCash / bank details | `includes/config.php` (`BUSINESS_…` and `PAYMENT_DETAILS`; they appear once filled in) |
 | Understand how availability is calculated | `includes/booking-functions.php` |
 | See the database design | `db_setup/db.sql` (every table is commented) |
 | Change the booking form behaviour (calendar, live totals) | `book.php` + `assets/js/booking.js` |

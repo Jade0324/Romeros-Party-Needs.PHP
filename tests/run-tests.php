@@ -550,6 +550,138 @@ $v->post('contact.php', ['contact_submit' => 1, 'name' => 'x', 'email' => 'x@x.c
 test('error pages: solid navbar (no dark header under it)', $v->status === 400 && $v->has('class="nav-solid"'));
 
 // ==========================================================================
+section('Finishing the design merge (v1.3)');
+
+$v = new Browser($base);
+$v->get('no-such-page.php');
+test('mistyped address: styled "Page not found" page with status 404',
+    $v->status === 404 && $v->has('error-code">404') && $v->has('Page not found') && $v->has('style.css'));
+$v->get('admin/no-such-page');
+test('mistyped address inside /admin: same 404 page, links still point at the site root',
+    $v->status === 404 && $v->has('href="' . parse_url($base, PHP_URL_PATH) . 'index.php"'));
+$v->get('assets/img/no-such-photo.jpg');
+test('missing image: short plain 404 (not a whole page)', $v->status === 404 && !$v->has('site-nav'));
+$v->get('index.php');
+test('home slides: sharper 1920px photos for big screens (srcset)',
+    substr_count($v->body, 'srcset="') >= 3 && $v->has('assets/img/hero/sf-org.jpg 1920w') && $v->has('sizes="100vw"'));
+test('home slider: pause / play button', $v->has('class="hero-pause"') && $v->has('aria-label="Pause slideshow"'));
+$v->get('services.php');
+test('page headers use the sharper photos too', $v->has('class="page-header-bg" src=') && $v->has('assets/img/hero/rpn-tbch-2.jpg 1536w'));
+test('footer: contact block only when details are set in config.php',
+    business_contacts() ? $v->has('class="footer-contact"') : !$v->has('class="footer-contact"'));
+
+// ==========================================================================
+section('Payment proofs: customer sends a GCash / bank screenshot (v1.3)');
+
+$proofsBefore = glob(__DIR__ . '/../' . PROOF_DIR . '*') ?: [];
+$balanceOf = fn (int $bookingId) => (float) q("SELECT total_amount FROM bookings WHERE id = ?", "i", [$bookingId]) - booking_amount_paid($conn, $bookingId);
+$pb = null;
+foreach (db_all($conn, "SELECT id, reference FROM bookings WHERE user_id = 2 AND status IN ('pending','confirmed') ORDER BY id") as $row) {
+    if ($balanceOf((int) $row['id']) >= 3000) { $pb = $row; break; }
+}
+test('setup: Juan has a booking with a balance to pay', $pb !== null);
+$pid = (int) ($pb['id'] ?? 0);
+$pref = $pb['reference'] ?? '';
+$sendProof = function (array $over = [], ?array $files = null) use ($juan, $pref, $png) {
+    return $juan->post('booking.php?ref=' . urlencode($pref), $over + [
+        'action' => 'proof', 'amount' => '1500', 'method' => 'gcash', 'paid_on' => date('Y-m-d'),
+        'reference_no' => 'GC-TEST-0001', 'proof_note' => 'Down payment',
+    ], $files ?? ['screenshot' => [$png, 'image/png', 'gcash-receipt.png']]);
+};
+$proofCount = fn () => (int) q("SELECT COUNT(*) FROM payment_proofs WHERE booking_id = ?", "i", [$pid]);
+
+$juan->get('booking.php?ref=' . urlencode($pref));
+test('booking page: "send us the screenshot" form (file upload)', $juan->has('id="send-proof"') && $juan->has('name="screenshot"') && $juan->has('enctype="multipart/form-data"'));
+$sendProof([], []);
+test('proof without a screenshot is refused', $juan->has('Attach a screenshot') && $proofCount() === 0);
+$sendProof([], ['screenshot' => [$fake, 'image/png', 'receipt.png']]);
+test('a fake image is refused', $juan->has('JPG, PNG or WebP') && $proofCount() === 0);
+$sendProof(['amount' => (string) ($balanceOf($pid) + 500)]);
+test('amount above the balance is refused', $juan->has('up to your balance') && $proofCount() === 0);
+$sendProof(['paid_on' => day(2)]);
+test('a payment date in the future is refused', $juan->has('today or earlier') && $proofCount() === 0);
+$sendProof(['method' => 'cash']);
+test('only GCash / bank transfer proofs are accepted', $juan->has('GCash or bank transfer') && $proofCount() === 0);
+
+$sendProof();
+$proof1 = db_one($conn, "SELECT * FROM payment_proofs WHERE booking_id = ? ORDER BY id DESC LIMIT 1", "i", [$pid]);
+test('valid proof saved as "waiting for review"', $juan->status === 302 && $proof1 && $proof1['status'] === 'pending' && (float) $proof1['amount'] === 1500.0 && (int) $proof1['uploaded_by'] === 2);
+test('screenshot stored in the private folder, not the public uploads',
+    $proof1 && str_starts_with($proof1['image'], PROOF_DIR) && is_file(__DIR__ . '/../' . $proof1['image']));
+test('customer timeline: "Proof of payment sent"', (int) q("SELECT COUNT(*) FROM booking_logs WHERE booking_id = ? AND action = 'proof'", "i", [$pid]) === 1);
+$juan->get('booking.php?ref=' . urlencode($pref));
+test('customer sees the proof as "Waiting for review"', $juan->has('Proofs you sent') && $juan->has('Waiting for review'));
+
+$guest = new Browser($base);
+$guest->get($proof1['image'] ?? 'x');
+test('direct link to a screenshot file is blocked (403)', $guest->status === 403);
+$guest->get('private-uploads/proofs/');
+test('private folder listing is blocked', $guest->status === 403);
+$guest->get('proof.php?id=' . (int) ($proof1['id'] ?? 0));
+test('proof.php: guests are sent to log in', $guest->status === 302 && str_contains($guest->location, 'login.php'));
+$juan->get('proof.php?id=' . (int) ($proof1['id'] ?? 0));
+test('proof.php: the owner sees the image (private, not cached)',
+    $juan->status === 200 && $juan->header('content-type') === 'image/png' && str_contains($juan->header('cache-control'), 'no-store'));
+$mar = new Browser($base);
+$mar->login('maria@example.com', 'customer123');
+$mar->get('proof.php?id=' . (int) ($proof1['id'] ?? 0));
+test("proof.php: another customer can't open it (404)", $mar->status === 404);
+$admin->get('proof.php?id=' . (int) ($proof1['id'] ?? 0));
+test('proof.php: admins can open it', $admin->status === 200 && $admin->header('content-type') === 'image/png');
+
+$admin->get('admin/index.php');
+test('dashboard: "Payment proofs to check" card and list', $admin->has('Payment proofs to check') && $admin->has('booking.php?id=' . $pid . '#proofs') && !$admin->phpErrors());
+$admin->get('admin/booking.php?id=' . $pid);
+test('admin booking page: proof with Accept / Reject', $admin->has('Accept &amp; record payment') && $admin->has('value="proof_reject"') && !$admin->phpErrors());
+
+$admin->post('admin/booking.php?id=' . $pid, ['action' => 'proof_reject', 'proof_id' => $proof1['id'] ?? 0, 'amount' => 1500, 'review_note' => '']);
+test('rejecting needs a reason for the customer', q("SELECT status FROM payment_proofs WHERE id = ?", "i", [$proof1['id'] ?? 0]) === 'pending');
+$admin->post('admin/booking.php?id=' . $pid, ['action' => 'proof_accept', 'proof_id' => $proof1['id'] ?? 0, 'amount' => $balanceOf($pid) + 1, 'review_note' => '']);
+test('accepting more than the balance is refused', q("SELECT status FROM payment_proofs WHERE id = ?", "i", [$proof1['id'] ?? 0]) === 'pending');
+
+$paidBefore = booking_amount_paid($conn, $pid);
+$admin->post('admin/booking.php?id=' . $pid, ['action' => 'proof_accept', 'proof_id' => $proof1['id'] ?? 0, 'amount' => 1500, 'review_note' => '']);
+$proof1 = db_one($conn, "SELECT * FROM payment_proofs WHERE id = ?", "i", [$proof1['id'] ?? 0]);
+$pay = $proof1 && $proof1['payment_id'] ? db_one($conn, "SELECT * FROM payments WHERE id = ?", "i", [$proof1['payment_id']]) : null;
+test('accept: payment recorded from the proof (amount, GCash, reference)',
+    $proof1['status'] === 'accepted' && $pay && (float) $pay['amount'] === 1500.0 && $pay['method'] === 'gcash' && $pay['reference_no'] === 'GC-TEST-0001'
+    && abs(booking_amount_paid($conn, $pid) - $paidBefore - 1500) < 0.01);
+$admin->post('admin/booking.php?id=' . $pid, ['action' => 'proof_accept', 'proof_id' => $proof1['id'], 'amount' => 1500, 'review_note' => '']);
+test('the same proof cannot be recorded twice', abs(booking_amount_paid($conn, $pid) - $paidBefore - 1500) < 0.01 && $admin->follow()->has('already reviewed'));
+$juan->post('booking.php?ref=' . urlencode($pref), ['action' => 'withdraw_proof', 'proof_id' => $proof1['id']]);
+test("customer can't remove a proof that was accepted", (int) q("SELECT COUNT(*) FROM payment_proofs WHERE id = ?", "i", [$proof1['id']]) === 1);
+
+$sendProof(['amount' => '800', 'reference_no' => 'BDO-TEST-2', 'method' => 'bank_transfer']);
+$proof2 = (int) q("SELECT MAX(id) FROM payment_proofs WHERE booking_id = ?", "i", [$pid]);
+$admin->post('admin/booking.php?id=' . $pid, ['action' => 'proof_reject', 'proof_id' => $proof2, 'amount' => 800, 'review_note' => 'Amount not in our BDO account yet']);
+$juan->get('booking.php?ref=' . urlencode($pref));
+test('reject: customer sees "Not accepted" with the reason, no payment added',
+    q("SELECT status FROM payment_proofs WHERE id = ?", "i", [$proof2]) === 'rejected' && $juan->has('Not accepted') && $juan->has('Amount not in our BDO account yet')
+    && abs(booking_amount_paid($conn, $pid) - $paidBefore - 1500) < 0.01);
+
+$sendProof(['amount' => '500']);
+$proof3 = db_one($conn, "SELECT * FROM payment_proofs WHERE booking_id = ? ORDER BY id DESC LIMIT 1", "i", [$pid]);
+$juan->post('booking.php?ref=' . urlencode($pref), ['action' => 'withdraw_proof', 'proof_id' => $proof3['id']]);
+test('customer can remove a proof still waiting for review (file deleted too)',
+    (int) q("SELECT COUNT(*) FROM payment_proofs WHERE id = ?", "i", [$proof3['id']]) === 0 && !is_file(__DIR__ . '/../' . $proof3['image']));
+for ($i = 0; $i < MAX_PENDING_PROOFS; $i++) {
+    $sendProof(['amount' => '100']);
+}
+$sendProof(['amount' => '100']);
+test('at most ' . MAX_PENDING_PROOFS . ' proofs can wait for review at once', $juan->has('You already have') && (int) q("SELECT COUNT(*) FROM payment_proofs WHERE booking_id = ? AND status = 'pending'", "i", [$pid]) === MAX_PENDING_PROOFS);
+
+$paidUp = null;
+foreach (db_all($conn, "SELECT id, reference FROM bookings WHERE user_id = 2 ORDER BY id") as $row) {
+    if ($balanceOf((int) $row['id']) <= 0) { $paidUp = $row; break; }
+}
+if ($paidUp) {
+    $juan->get('booking.php?ref=' . urlencode($paidUp['reference']));
+    test('fully paid booking: no upload form', $juan->status === 200 && !$juan->has('id="send-proof"'));
+}
+$admin->get('admin/system.php');
+test('system check: payment_proofs table and private folder are OK', $admin->has('Payment proofs folder') && $admin->has('>0 problems<'));
+
+// ==========================================================================
 section('Accounts & roles (WBS 1.4.4 / 1.2.1)');
 $admin->post('admin/users.php', ['action' => 'save', 'id' => 0, 'full_name' => 'QA Tester', 'email' => 'qa@example.com', 'phone' => '0917 000 1111', 'role' => 'customer', 'password' => 'qa1234', 'is_active' => 1]);
 $qaId = (int) q("SELECT id FROM users WHERE email = 'qa@example.com'");
@@ -596,6 +728,9 @@ $restored = restore_database($conn, $backupFile);
 @unlink($fake);
 foreach (array_diff(glob(__DIR__ . '/../' . UPLOAD_DIR . '*') ?: [], $uploadsBefore) as $f) {
     @unlink($f); // photos uploaded by this test run
+}
+foreach (array_diff(glob(__DIR__ . '/../' . PROOF_DIR . '*') ?: [], $proofsBefore ?? []) as $f) {
+    @unlink($f); // payment screenshots sent by this test run
 }
 
 $total = $passed + count($failed);

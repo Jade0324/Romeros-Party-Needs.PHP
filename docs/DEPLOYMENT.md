@@ -49,19 +49,20 @@ Open **phpMyAdmin** from the hosting panel.
 **A) Demo data (recommended for presentations)**
 1. Click **your database** in the left sidebar. This matters.
 2. **Import** tab → choose `db_setup/db-live.sql` → **Import** (button at the bottom).
-3. You should see 13 tables.
+3. You should see 14 tables.
 
 **B) Migrating your own local data**
 1. On your computer, open `http://localhost/phpmyadmin` → click `romeros_party_db` → **Export** → *Quick*, format *SQL* → **Export**. You get a `.sql` file.
 2. On the host's phpMyAdmin, click **your database** → **Import** → choose that file.
 
-**Upgrading a database that's already live** (after pulling new code): don't re-import (that would erase it). Instead, import each new file in `db_setup/migrations/` in number order. Each file says at the top what it changes. A "Duplicate column" or "Duplicate key name" error means that migration was already applied.
+**Upgrading a database that's already live** (after pulling new code): don't re-import (that would erase it). Instead, import each new file in `db_setup/migrations/` in number order. Each file says at the top what it changes. A "Duplicate column", "Duplicate key name" or "Table already exists" error means that migration was already applied.
 
 | Migration | Adds |
 |---|---|
 | `001_user_status_and_login_attempts.sql` | Account active/inactive, last login, login throttling table |
 | `002_inventory_item_photos.sql` | Photos for rental items |
 | `003_report_indexes.sql` | Indexes that keep the dashboard and Reports fast (data unchanged) |
+| `004_payment_proofs.sql` | Customers' payment screenshots waiting for review (new table, data unchanged) |
 
 ## Step 4: Upload the files
 
@@ -70,9 +71,9 @@ Use the host's **File Manager** or an FTP program like **FileZilla** (the host s
 **Upload:**
 ```
 index.php  about.php  services.php  contact.php  book.php  booking.php
-account.php  appointment.php  login.php  signup.php  logout.php
+account.php  appointment.php  login.php  signup.php  logout.php  404.php  proof.php
 .htaccess              ← important (it's a hidden file; enable "show hidden files")
-admin/   api/   assets/   includes/   db_setup/
+admin/   api/   assets/   includes/   db_setup/   private-uploads/
 ```
 
 **Don't upload:** `.git/`, `.vscode/`, `tests/`, `docs/`, `includes/db.local.php` from your computer (you'll make a server version next).
@@ -95,7 +96,23 @@ $app_env = "production";   // hides PHP errors from visitors
 
 ## Step 6: Folder permissions
 
-Make sure `assets/uploads/` is writable (permissions **755**). Admin photo uploads are saved there. Most hosts already set this.
+Make sure `assets/uploads/` and `private-uploads/proofs/` are writable (permissions **755**). Admin photos are saved in the first, customers' payment screenshots in the second. Most hosts already set this.
+
+Check that `private-uploads/.htaccess` arrived (hidden file): it stops anyone from opening a payment screenshot by its address. Admin → System lists it under *Protection files*.
+
+## Step 6b: Your contact and payment details
+
+Open `includes/config.php` and fill in what customers should see (leave any of them as `''` to hide it):
+
+```php
+define('BUSINESS_PHONE', '0917 123 4567');
+define('BUSINESS_EMAIL', 'hello@your-domain.com');
+define('BUSINESS_ADDRESS', 'Street, Barangay, City');
+define('BUSINESS_FACEBOOK', 'https://www.facebook.com/yourpage');
+define('PAYMENT_DETAILS', 'GCash 0917 123 4567 (Name) · BDO 0012 3456 7890');
+```
+
+The first four appear in the footer of every page and on the Contact page; `PAYMENT_DETAILS` appears next to the "send proof of payment" form on each booking. Admin → System shows a warning until at least one contact detail is set.
 
 ## Step 7: Turn on HTTPS
 
@@ -108,6 +125,7 @@ In the hosting panel, find **SSL/TLS** and install the free certificate. HTTPS e
 3. Go to **Admin → System**. It checks PHP, the database, tables, uploads, protection files, HTTPS and passwords.
 4. Fix anything red, then refresh until **0 problems** shows. Two yellow warnings are worth fixing but not required:
    * **Indexes missing:** import `db_setup/migrations/003_report_indexes.sql` (only if the database came from an older `db.sql`).
+   * **Contact details:** none set yet; see Step 6b.
    * **gd (optional) not enabled:** uploaded photos are kept at full size. Most hosts have GD on. Where it's a choice, enable it (cPanel → *Select PHP Version* → tick `gd`) so big phone photos are shrunk automatically.
 
    Compression and browser caching in `.htaccess` switch on by themselves when the host supports them; nothing to configure.
@@ -143,11 +161,13 @@ Record the results (date, tester, pass/fail, screenshot) for the final report.
 
 | Symptom | Fix |
 |---|---|
-| **500 Internal Server Error** right after uploading | Some hosts don't allow `Options` in `.htaccess`. Delete the `Options -Indexes` line in `.htaccess` (and `Options -Indexes -ExecCGI` in `assets/uploads/.htaccess`), then reload. |
+| **500 Internal Server Error** right after uploading | Some hosts don't allow `Options` in `.htaccess`. Delete the `Options -Indexes` line in `.htaccess` (and `Options -Indexes -ExecCGI` in `assets/uploads/.htaccess` and `private-uploads/.htaccess`), then reload. |
 | "Database connection failed" | Re-check the 5 values in `includes/db.local.php`. The host name is usually **not** `localhost` on free hosts. |
 | "Table … doesn't exist" | The import went into the wrong database, or didn't finish. Click your database first, then import again. |
 | Blank white page | Temporarily set `$app_env = "development";` in `db.local.php` to see the error, fix it, then set it back to `"production"`. |
 | Photo upload fails | `assets/uploads/` missing or not writable. Create it and set permissions to 755. |
+| Customers can't send a payment screenshot | `private-uploads/proofs/` missing or not writable. Create it and set permissions to 755. |
+| Mistyped addresses show the host's own error page | The host has `mod_rewrite` off, so the rewrite rule at the end of `.htaccess` is skipped. Everything else still works. |
 | Times/dates look off by hours | The app uses Philippine time (`Asia/Manila`). Admin → System shows if the database clock differs. The demo data's dates are based on the database clock. |
 | CSS/JS missing, page unstyled | The `assets/` folder didn't upload completely. Re-upload it. |
 | Logged out every few minutes | Some free hosts clear sessions aggressively. Keep the tab active, or try another host. |

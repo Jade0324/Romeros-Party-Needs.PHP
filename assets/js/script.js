@@ -40,9 +40,11 @@ $(document).ready(function () {
   // ------------------------------------------------------------------------
   var $slides = $(".hero-slide");
   var $dots = $(".hero-dot");
+  var $pause = $(".hero-pause");
   if ($slides.length > 1) {
     var current = 0;
     var timer = null;
+    var paused = false;
 
     var showSlide = function (i) {
       current = (i + $slides.length) % $slides.length;
@@ -51,20 +53,40 @@ $(document).ready(function () {
         .eq(current).addClass("is-active").attr("aria-current", "true");
     };
 
+    var stopTimer = function () {
+      clearInterval(timer);
+      timer = null;
+    };
+
+    // Auto-advance unless the visitor paused it, asked for reduced motion,
+    // or the tab is in the background (no point changing slides unseen).
     var startTimer = function () {
-      if (prefersReducedMotion) {
+      stopTimer();
+      if (prefersReducedMotion || paused || document.hidden) {
         return;
       }
-      clearInterval(timer);
       timer = setInterval(function () {
         showSlide(current + 1);
       }, 6500);
     };
 
     $dots.on("click", function () {
-      showSlide($(this).index());
+      showSlide($dots.index(this));
       startTimer();
     });
+
+    // Pause / play button (an auto-moving slideshow must be stoppable).
+    // Not needed when motion is reduced, since nothing moves on its own then.
+    if (!prefersReducedMotion) {
+      $pause.prop("hidden", false).on("click", function () {
+        paused = !paused;
+        $pause.toggleClass("is-paused", paused)
+          .attr("aria-label", paused ? "Play slideshow" : "Pause slideshow");
+        startTimer();
+      });
+    }
+
+    $(document).on("visibilitychange", startTimer);
 
     startTimer();
   }

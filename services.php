@@ -22,7 +22,7 @@ require_once 'includes/header.php';
 ?>
 
     <header class="page-header">
-      <img class="page-header-bg" src="assets/img/rpn-tbch-2.jpg" alt="" />
+      <img class="page-header-bg" <?php echo wide_photo('rpn-tbch-2.jpg'); ?> alt="" />
       <div class="container page-header-content">
         <h1 class="page-title">Services &amp; rentals</h1>
         <p class="page-sub">

@@ -27,7 +27,7 @@ A PHP and MySQL web application for **Romero's Party Needs**, featuring party eq
 |---|---|
 | `services.php` | Rentals and services with prices, loaded from the database. Pick a date to see what's still free that day. |
 | `book.php` | Booking form: availability calendar, live stock per item for the chosen date, hosts/organizers, running total and down payment. |
-| `booking.php?ref=…` | Booking details: status, setup schedule, items, payments, timeline, linked appointments, cancel, print slip. |
+| `booking.php?ref=…` | Booking details: status, setup schedule, items, payments, timeline, linked appointments, cancel, print slip. **Send a payment screenshot** (GCash / bank transfer) and see whether it was accepted. |
 | `book.php?edit=…` | Edit a booking while it's still pending (date, items, services); stock is re-checked. |
 | `appointment.php` | Book an ocular visit / planning consultation / showroom visit in a free time slot, optionally linked to a booking. |
 | `account.php` | My bookings, appointments, messages, profile, and password. |
@@ -36,8 +36,8 @@ A PHP and MySQL web application for **Romero's Party Needs**, featuring party eq
 ### For admins (`/admin`)
 | Page | What it does |
 |---|---|
-| Dashboard | Bookings to confirm, upcoming events, money collected/outstanding, this week's setup schedule, appointments, low-stock warnings, new inquiries. |
-| Bookings | Search/filter all bookings (50 per page), **export to CSV**. On a booking: confirm / complete / cancel / restore, record payments, reschedule, edit items, internal notes. |
+| Dashboard | Bookings to confirm, **payment proofs to check**, new inquiries, upcoming events, money collected/outstanding, this week's setup schedule, appointments, low-stock warnings. |
+| Bookings | Search/filter all bookings (50 per page), **export to CSV**. On a booking: confirm / complete / cancel / restore, record payments, **accept or reject the customer's payment screenshot** (accepting records the payment), reschedule, edit items, internal notes. |
 | Calendar | Month view of setups and appointments. Click a day for the **day plan + truck load list**. Block/unblock dates. |
 | Inventory & Categories | Add/edit rental items and categories with photos; see reserved vs. free stock on any date. |
 | Services | Add/edit services (with photos) and how many events each team can cover per day. |
@@ -54,6 +54,7 @@ Admins can also use **Book now** to create a booking for a walk-in or phone cust
 * **Calendar ↔ bookings:** each date can hold a limited number of setups (crew capacity), and blocked dates stop new bookings and appointments.
 * **Appointments ↔ bookings:** an appointment can be tied to a booking, must happen before the event, and shows up in that booking's timeline. Cancelling the booking cancels its appointments.
 * **Payments ↔ bookings:** payments add up to paid / partial / unpaid, and the dashboard totals what's collected and outstanding.
+* **Payment proofs ↔ payments:** a customer's GCash / bank screenshot waits for review; accepting it creates the payment (no more than the balance), rejecting it shows the customer the reason. Screenshots are private: only the customer and admins can open them (`proof.php`), never by direct link.
 * **No double-booking:** saving a booking runs in a database transaction that locks that date, so two people can't grab the last tent at the same moment.
 
 All of these rules live in one file, `includes/booking-functions.php`, which the booking form, the AJAX API, the services page and the admin pages all use.
@@ -92,7 +93,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 134 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 170 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment proofs, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
@@ -102,7 +103,7 @@ Runs 134 end-to-end checks as a guest, customers and an admin: stock limits, ful
 | Customer | `juan@example.com` | `customer123` |
 | Customer | `maria@example.com` | `customer123` |
 
-The demo data includes bookings, payments, appointments, inquiries and a blocked date, all relative to the day you import, so the dashboard and calendar always have something to show. Two bookings share the same date on purpose to show stock and the host service being used up.
+The demo data includes bookings, payments, a payment screenshot waiting for review (a plainly labelled sample), appointments, inquiries and a blocked date, all relative to the day you import, so the dashboard and calendar always have something to show. Two bookings share the same date on purpose to show stock and the host service being used up.
 
 ## Business Rules (change in `includes/config.php`)
 
@@ -116,13 +117,18 @@ The demo data includes bookings, payments, appointments, inquiries and a blocked
 | `APPOINTMENT_SLOTS` | 9:00, 10:30, 1:00, 2:30, 4:00 | One appointment per slot, Mon–Sat |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCK_MINUTES` | 5 / 15 | Wrong-password lock-out |
 | `SESSION_IDLE_MINUTES` | 120 | Automatic logout after inactivity |
+| `BUSINESS_PHONE` / `_EMAIL` / `_ADDRESS` / `_FACEBOOK` | empty | Contact details for the footer and Contact page (each shows once filled in) |
+| `PAYMENT_DETAILS` | empty | Where to send GCash / bank payments, shown next to the "send proof of payment" form |
+| `MAX_PENDING_PROOFS` | 3 | Payment screenshots one booking can have waiting for review |
 
 Prices and quantities are placeholders. Update them in **Admin → Inventory** and **Admin → Services**.
 
 ## Project Structure
 ```text
 ├── index.php, services.php, about.php, contact.php     Public pages
+├── 404.php                Styled "Page not found" for mistyped addresses (see .htaccess)
 ├── book.php, booking.php, appointment.php, account.php Customer pages (login required)
+├── proof.php              Shows a payment screenshot to its owner and admins only
 ├── login.php, signup.php, logout.php
 ├── admin/                 Admin back office (admin role required), incl. reports.php, users.php, categories.php, system.php
 ├── api/                   JSON endpoints used by jQuery
@@ -138,7 +144,9 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 │   └── header.php, footer.php, admin-nav.php, photo-field.php, *-form.php
 ├── assets/css/style.css   Part 1: Tomas's design system · Part 2: booking/admin components
 ├── assets/js/             script.js (site-wide) + booking.js, appointment.js, services.js
+├── assets/img/hero/       Larger copies of the full-width photos for big screens
 ├── assets/uploads/        Photos uploaded by admins (scripts can't run here)
+├── private-uploads/proofs/  Customers' payment screenshots (blocked from the web)
 ├── db_setup/
 │   ├── db.sql             Schema + demo data (local XAMPP)
 │   ├── db-live.sql        Same, for web hosts (generated by make-live-sql.php)
@@ -149,7 +157,7 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 ```
 
 ## Database Tables
-`users`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`. See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
+`users`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `payment_proofs`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`. See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
 
 **Already have the database from an older version?** Import the files in `db_setup/migrations/` (in number order) instead of re-importing `db.sql`. That keeps your data.
 
@@ -165,7 +173,8 @@ The look comes from Tomas's `FRONTEND` branch (merged in v1.2): black and gold, 
 * **Public page layout** (home, services, about, contact) is Part 1 of the stylesheet, Tomas's file unchanged.
 * **Booking and admin screens** are Part 2 ("SYSTEM COMPONENTS"), styled from the same tokens.
 * Pages without a photo header (admin, error pages) set `$solidNav = true` before including `header.php`, so the navbar is solid instead of see-through.
-* What was adapted and why: [docs/CHANGELOG.md, v1.2](docs/CHANGELOG.md).
+* Full-width photos (hero slides, page headers) are printed with `wide_photo('name.jpg')`: phones get the 1200 px file, big screens the larger copy in `assets/img/hero/`.
+* What was adapted and why: [docs/CHANGELOG.md, v1.2 and v1.3](docs/CHANGELOG.md).
 
 ## Performance notes
 * Availability is calculated with one grouped query per date (see `includes/booking-functions.php`), backed by indexes on booking dates, payment dates and inquiry status.

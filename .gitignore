@@ -6,3 +6,8 @@ includes/db.local.php
 
 # Database backups made by tests/run-tests.php (contain real data)
 tests/backups/
+
+# Customers' payment screenshots (private; never commit them)
+private-uploads/proofs/*
+!private-uploads/proofs/.gitkeep
+!private-uploads/proofs/demo-receipt.png

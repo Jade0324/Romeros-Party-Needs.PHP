@@ -39,3 +39,16 @@ Options -Indexes
         Header set Cache-Control "public, max-age=2592000"
     </FilesMatch>
 </IfModule>
+
+# --------------------------------------------------------------------------
+# Mistyped addresses: show 404.php (the site's own "Page not found" page)
+# instead of Apache's plain error. Real files and folders are untouched, and
+# missing images/CSS/JS still get a short plain 404 rather than a whole page.
+# --------------------------------------------------------------------------
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} !\.(jpe?g|png|webp|gif|svg|ico|css|js|map|woff2?)$ [NC]
+    RewriteRule ^ 404.php [L]
+</IfModule>

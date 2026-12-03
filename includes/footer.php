@@ -6,7 +6,13 @@
         <div class="footer-col footer-col--brand">
           <a class="footer-brand" href="<?php echo url('index.php'); ?>"><?php echo e(BUSINESS_NAME); ?></a>
           <p>Party rentals, hosting, and event organizing &mdash; one family business, everything your celebration needs.</p>
-          <!-- Add your address / phone / email here when you're ready. -->
+          <?php $contacts = business_contacts(); if ($contacts): ?>
+            <ul class="footer-contact">
+              <?php foreach ($contacts as $row): ?>
+                <li><?php echo business_contact_html($row); ?></li>
+              <?php endforeach; ?>
+            </ul>
+          <?php endif; ?>
         </div>
 
         <div class="footer-col">

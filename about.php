@@ -8,7 +8,7 @@ require_once 'includes/header.php';
 <header class="page-header">
   <img
     class="page-header-bg"
-    src="assets/img/rpn-tbch-4.jpg"
+    <?php echo wide_photo('rpn-tbch-4.jpg'); ?>
     alt=""
   />
   <div class="container page-header-content">

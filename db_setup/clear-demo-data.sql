@@ -7,8 +7,11 @@
 --
 -- phpMyAdmin: select your database > Import > choose this file.
 -- This cannot be undone. Export a backup first if you're unsure.
+-- (Payment screenshots in private-uploads/proofs/ stay on disk; delete
+-- those files too if you want them gone.)
 -- ==========================================================================
 
+DELETE FROM payment_proofs;
 DELETE FROM payments;
 DELETE FROM booking_logs;
 DELETE FROM booking_services;

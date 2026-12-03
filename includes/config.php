@@ -9,6 +9,19 @@ date_default_timezone_set('Asia/Manila');
 define('BUSINESS_NAME', "Romero's Party Needs");
 define('CURRENCY', '₱');
 
+// How customers can reach the business. Each one that is filled in shows in
+// the footer of every page and on the Contact page; leave a value as '' to
+// hide it. (Left empty on purpose: put in the real details, not made-up ones.)
+define('BUSINESS_PHONE', '');      // e.g. '0917 123 4567'
+define('BUSINESS_EMAIL', '');      // e.g. 'hello@your-domain.com'
+define('BUSINESS_ADDRESS', '');    // e.g. 'Street, Barangay, City'
+define('BUSINESS_FACEBOOK', '');   // full link, e.g. 'https://www.facebook.com/yourpage'
+
+// Where customers send GCash / bank payments. Shown next to the "send proof
+// of payment" form on the booking page; when empty, customers are told that
+// the team will message them the details.
+define('PAYMENT_DETAILS', '');     // e.g. 'GCash 0917 123 4567 (J. Romero) · BDO 0012 3456 7890'
+
 // Flat fee added to any booking that includes rental items
 // (truck + crew to deliver, set up, and pick up).
 define('DELIVERY_FEE', 1000.00);
@@ -40,6 +53,15 @@ define('UPLOAD_MAX_BYTES', 2 * 1024 * 1024);
 // Bigger photos are scaled down to this many pixels on the longest side
 // (only when the server has PHP's GD image extension).
 define('UPLOAD_MAX_SIDE', 1600);
+
+// Payment screenshots customers send (GCash / bank receipts). They hold
+// personal details, so they are NOT kept in the public uploads folder:
+// this folder's .htaccess blocks direct links, and proof.php only shows a
+// screenshot to the booking's owner and to admins.
+define('PROOF_DIR', 'private-uploads/proofs/');
+define('PROOF_METHODS', ['gcash', 'bank_transfer']);
+// Most "waiting for review" proofs one booking can have at the same time.
+define('MAX_PENDING_PROOFS', 3);
 
 // Customers can cancel online up to this many days before the event.
 define('CANCEL_CUTOFF_DAYS', 3);

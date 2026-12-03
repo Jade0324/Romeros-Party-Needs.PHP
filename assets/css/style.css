@@ -253,18 +253,6 @@ img { display: block; max-width: 100%; }
   opacity: 0.8;
 }
 
-.site-nav .nav-user {
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-transform: none;
-  letter-spacing: 0.03em;
-  font-size: 0.8rem;
-}
-
-.site-nav .nav-user::after { display: none; }
-
 .nav-cta {
   display: inline-block;
   border: 1px solid var(--gold);
@@ -307,7 +295,6 @@ img { display: block; max-width: 100%; }
   }
   .site-nav .nav-link { padding: 0.8rem 0 !important; }
   .site-nav .nav-link::after { left: 0; right: auto; width: 2rem; }
-  .site-nav .nav-user { max-width: 100%; }
   .nav-item--cta { margin-top: 1rem; }
   .nav-cta { display: block; text-align: center; }
 }
@@ -438,6 +425,48 @@ img { display: block; max-width: 100%; }
 
 .hero-dot::before { content: ""; position: absolute; inset: -12px 0; }
 .hero-dot.is-active { background: var(--gold); }
+
+/* Pause / play for the slideshow (shown by script.js). */
+.hero-dots { align-items: center; }
+
+.hero-pause {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 30px;
+  height: 30px;
+  margin-left: 0.4rem;
+  padding: 0;
+  border: 1px solid rgba(246, 242, 234, 0.35);
+  border-radius: 50%;
+  background: transparent;
+  transition: border-color 0.2s ease;
+}
+
+.hero-pause[hidden] { display: none; }
+.hero-pause:hover,
+.hero-pause:focus-visible { border-color: var(--gold); }
+
+.hero-pause::before,
+.hero-pause::after {
+  content: "";
+  width: 2px;
+  height: 10px;
+  background: var(--ivory);
+}
+
+.hero-pause.is-paused::before {
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  background: none;
+  border-left: 8px solid var(--ivory);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+
+.hero-pause.is-paused::after { display: none; }
 
 /* ==========================================================================
    Split layout (home intro + about story)
@@ -1089,9 +1118,6 @@ img { display: block; max-width: 100%; }
 
 /* Older token names used by the components, mapped onto Tomas's palette. */
 :root {
-  --cream: var(--ivory);
-  --teal: var(--charcoal);
-  --teal-dark: var(--black);
   --marigold: var(--gold);
   --wine: #a3443a;     /* muted brick: errors, "new", counts */
   --green: #5f7a52;    /* muted olive: success, "paid" */
@@ -2964,7 +2990,6 @@ a.stat-card:hover {
 @media print {
   .site-nav,
   .site-footer,
-  .awning,
   .no-print,
   .flash-stack,
   .detail-actions {
@@ -2973,8 +2998,12 @@ a.stat-card:hover {
   .page-header { background: none; }
   .page-header::after, .page-header-bg { display: none; }
   .page-header-content { padding: 0 0 1rem; }
-  .page-title, .page-sub, .page-eyebrow a { color: var(--ink) !important; }
+  .page-title, .page-sub { color: var(--ink) !important; }
+  .page-eyebrow, .page-title::before { display: none; }   /* "← My bookings" means nothing on paper */
+  .page-title { font-size: 2.4rem; }
   .panel { box-shadow: none; border: 1px solid #ddd; break-inside: avoid; }
+  .proof-thumb, .proof-review { display: none; }
+  .detail-page .panel { overflow: visible; }
 }
 
 /* Plain text links inside app pages use the site palette, not Bootstrap blue */
@@ -3463,3 +3492,160 @@ input[type="file"]::file-selector-button:hover {
   background: var(--ink);
   color: var(--ivory);
 }
+
+/* ---------- v1.3: business contact details (config.php) ------------------- */
+
+.footer-contact {
+  list-style: none;
+  margin: 1.4rem 0 0;
+  padding: 0;
+  font-size: 0.92rem;
+  font-weight: 300;
+}
+
+.footer-contact li { margin-bottom: 0.45rem; }
+
+.footer-contact .contact-label,
+.contact-direct .contact-label {
+  display: inline-block;
+  min-width: 5.2rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.footer-contact .contact-label { color: rgba(246, 242, 234, 0.5); }
+.footer-contact a { color: var(--gold); }
+.footer-contact a:hover { color: var(--gold-light); }
+
+.contact-direct {
+  list-style: none;
+  margin: -0.75rem 0 1.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 0.95rem;
+}
+
+.contact-direct li + li { margin-top: 0.4rem; }
+.contact-direct .contact-label { color: var(--muted); }
+.contact-direct a { color: var(--gold-ink); border-bottom: 1px solid currentColor; }
+
+/* ---------- v1.3: payment proofs (booking page + admin) ------------------- */
+
+.panel-subtitle {
+  font-family: var(--font-body);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.5rem 0 0.75rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.count-pill {
+  padding: 0.15rem 0.55rem;
+  background: var(--wine);
+  color: var(--paper);
+  letter-spacing: 0.08em;
+}
+
+.proof-list { list-style: none; margin: 0; padding: 0; }
+
+.proof-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.proof-item:last-child { border-bottom: 1px solid var(--line); }
+.proof-item.is-waiting { background: linear-gradient(to right, rgba(201, 164, 92, 0.08), transparent 70%); }
+
+.proof-thumb {
+  flex: 0 0 64px;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--ivory);
+}
+
+.proof-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.proof-thumb:hover { border-color: var(--gold); }
+
+.proof-info { flex: 1 1 220px; min-width: 0; line-height: 1.55; }
+.proof-info .status-badge { margin-top: 0.35rem; }
+.proof-reason { display: block; margin-top: 0.3rem; color: #86291f; }
+.proof-item .inline-form { margin-left: auto; }
+
+.proof-review {
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed var(--line);
+}
+
+.proof-review .form-row { margin-bottom: 0.7rem; }
+.proof-review .btn-danger-link { margin-left: 0.75rem; }
+
+.proof-send {
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--gold);
+  background: var(--ivory);
+}
+
+.proof-send > summary {
+  cursor: pointer;
+  padding: 0.9rem 1.1rem;
+  font-weight: 500;
+  color: var(--gold-ink);
+  list-style-position: inside;
+}
+
+.proof-send > summary:hover { color: var(--ink); }
+.proof-send[open] > summary { border-bottom: 1px solid var(--line); }
+.proof-send > :not(summary) { margin-left: 1.1rem; margin-right: 1.1rem; }
+.proof-send .proof-form { padding-bottom: 1.1rem; margin-top: 1rem; }
+.proof-send .form-alert { margin-top: 1rem; margin-bottom: 0; }
+
+.proof-where {
+  margin-top: 1rem;
+  margin-bottom: 0;
+  padding: 0.7rem 0.9rem;
+  background: var(--paper);
+  border-left: 3px solid var(--gold);
+  font-size: 0.95rem;
+}
+
+.proof-where .contact-label {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Dashboard: something is waiting on the admin. */
+.stat-card--alert { border-top-color: var(--wine); }
+.stat-card--alert .stat-card-value { color: var(--wine); }
+.panel--alert { border-top: 3px solid var(--wine); }
+
+/* Phones: wide tables (items, payments) scroll inside their panel instead of
+   running off the edge of the screen. */
+@media (max-width: 700px) {
+  .detail-page .panel { overflow-x: auto; }
+}
+
+/* Dashboard: two rows of three (to-do counts on top, money below). */
+@media (min-width: 901px) {
+  .stat-cards--3 { grid-template-columns: repeat(3, 1fr); }
+}
+.panel-subtitle--flush { margin-top: 0; margin-bottom: 1.1rem; }

@@ -35,6 +35,7 @@ $required = [
     'users' => ['is_active', 'last_login_at'], 'login_attempts' => [], 'categories' => [], 'inventory_items' => ['image'],
     'services' => [], 'blocked_dates' => [], 'bookings' => [], 'booking_items' => [], 'booking_services' => [],
     'payments' => [], 'booking_logs' => [], 'appointments' => [], 'inquiries' => ['user_id', 'status'],
+    'payment_proofs' => ['review_note', 'payment_id'],
 ];
 $tables = array_column(db_all($conn, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"), 'TABLE_NAME');
 $missingTables = array_diff(array_keys($required), $tables);
@@ -63,7 +64,7 @@ check('Database', 'Indexes', $missingIdx ? 'warn' : 'ok',
     $missingIdx ? 'Missing: ' . implode(', ', $missingIdx) . '. Everything works, but run db_setup/migrations/003_report_indexes.sql to keep pages fast.' : count($wantIndexes) . ' of ' . count($wantIndexes) . ' performance indexes present');
 
 $counts = [];
-foreach (['users', 'inventory_items', 'services', 'bookings', 'appointments', 'payments', 'inquiries'] as $t) {
+foreach (['users', 'inventory_items', 'services', 'bookings', 'appointments', 'payments', 'payment_proofs', 'inquiries'] as $t) {
     if (in_array($t, $tables, true)) $counts[$t] = (int) db_value($conn, "SELECT COUNT(*) FROM `$t`");
 }
 
@@ -71,7 +72,10 @@ foreach (['users', 'inventory_items', 'services', 'bookings', 'appointments', 'p
 $uploadDir = __DIR__ . '/../' . UPLOAD_DIR;
 check('Files', 'Uploads folder', is_dir($uploadDir) && is_writable($uploadDir) ? 'ok' : 'fail',
     UPLOAD_DIR . (is_dir($uploadDir) ? (is_writable($uploadDir) ? ' is writable' : ' exists but is NOT writable (set permissions to 755)') : ' is missing'));
-foreach (['includes/.htaccess', 'db_setup/.htaccess', UPLOAD_DIR . '.htaccess', '.htaccess'] as $f) {
+$proofDir = __DIR__ . '/../' . PROOF_DIR;
+check('Files', 'Payment proofs folder (private)', is_dir($proofDir) && is_writable($proofDir) ? 'ok' : 'fail',
+    PROOF_DIR . (is_dir($proofDir) ? (is_writable($proofDir) ? ' is writable' : ' exists but is NOT writable (set permissions to 755)') : ' is missing: create it (customers can\'t send payment screenshots)'));
+foreach (['includes/.htaccess', 'db_setup/.htaccess', UPLOAD_DIR . '.htaccess', 'private-uploads/.htaccess', '.htaccess'] as $f) {
     check('Files', "Protection file $f", file_exists(__DIR__ . '/../' . $f) ? 'ok' : 'fail', file_exists(__DIR__ . '/../' . $f) ? 'Present' : 'Missing — upload it from the repository');
 }
 check('Files', 'Local settings file', file_exists(__DIR__ . '/../includes/db.local.php') ? 'ok' : 'warn',
@@ -98,6 +102,9 @@ check('Security', 'Active admins', 'ok', (int) db_value($conn, "SELECT COUNT(*) 
 // ---- App ----------------------------------------------------------------
 check('App', 'Site address (BASE_URL)', 'ok', BASE_URL);
 check('App', 'Business rules', 'ok', 'Delivery ' . peso(DELIVERY_FEE) . ' · ' . MAX_BOOKINGS_PER_DAY . ' setups/day · ' . MIN_LEAD_DAYS . ' days notice · ' . (int) (DOWN_PAYMENT_RATE * 100) . '% down payment');
+$contactCount = count(business_contacts());
+check('App', 'Contact details', $contactCount ? 'ok' : 'warn',
+    $contactCount ? $contactCount . ' of 4 shown in the footer and on the Contact page' : 'None set yet. Fill in BUSINESS_PHONE / BUSINESS_EMAIL / BUSINESS_ADDRESS / BUSINESS_FACEBOOK in includes/config.php so customers can reach you');
 
 $summary = array_count_values(array_column($checks, 'status'));
 $grouped = [];
