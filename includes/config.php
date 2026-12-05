@@ -9,34 +9,29 @@ date_default_timezone_set('Asia/Manila');
 define('BUSINESS_NAME', "Romero's Party Needs");
 define('CURRENCY', '₱');
 
-// How customers can reach the business. Each one that is filled in shows in
-// the footer of every page and on the Contact page; leave a value as '' to
-// hide it. (Left empty on purpose: put in the real details, not made-up ones.)
-define('BUSINESS_PHONE', '');      // e.g. '0917 123 4567'
-define('BUSINESS_EMAIL', '');      // e.g. 'hello@your-domain.com'
-define('BUSINESS_ADDRESS', '');    // e.g. 'Street, Barangay, City'
-define('BUSINESS_FACEBOOK', '');   // full link, e.g. 'https://www.facebook.com/yourpage'
+// Default business rules & contact details. These 10 settings can also be
+// edited from Admin -> Settings (stored in the `settings` table) without
+// editing code; includes/db.php loads any saved values on startup.
+$GLOBALS['APP_SETTING_DEFAULTS'] = [
+    // How customers can reach the business (leave empty to hide).
+    'business_phone'       => ['BUSINESS_PHONE',       'string', ''],
+    'business_email'       => ['BUSINESS_EMAIL',       'string', ''],
+    'business_address'     => ['BUSINESS_ADDRESS',     'string', ''],
+    'business_facebook'    => ['BUSINESS_FACEBOOK',    'string', ''],
+    // Where customers send GCash / bank payments (shown above the proof form).
+    'payment_details'      => ['PAYMENT_DETAILS',      'string', ''],
+    // Flat fee added to any booking that includes rental items.
+    'delivery_fee'         => ['DELIVERY_FEE',         'float',  1000.00],
+    // Suggested down payment share shown to customers (0.30 = 30%).
+    'down_payment_rate'    => ['DOWN_PAYMENT_RATE',    'float',  0.30],
+    // Max pending/confirmed crew setups per event date.
+    'max_bookings_per_day' => ['MAX_BOOKINGS_PER_DAY', 'int',    4],
+    // Earliest bookable date from today (days of notice).
+    'min_lead_days'        => ['MIN_LEAD_DAYS',        'int',    3],
+    // Customers can cancel online up to this many days before the event.
+    'cancel_cutoff_days'   => ['CANCEL_CUTOFF_DAYS',   'int',    3],
+];
 
-// Where customers send GCash / bank payments. Shown next to the "send proof
-// of payment" form on the booking page; when empty, customers are told that
-// the team will message them the details.
-define('PAYMENT_DETAILS', '');     // e.g. 'GCash 0917 123 4567 (J. Romero) · BDO 0012 3456 7890'
-
-// Flat fee added to any booking that includes rental items
-// (truck + crew to deliver, set up, and pick up).
-define('DELIVERY_FEE', 1000.00);
-
-// Share of the total we ask for to lock in a booking. Display only —
-// admins record actual payments on the booking page.
-define('DOWN_PAYMENT_RATE', 0.30);
-
-// Our crew can only handle so many setups in a day. Once a date has this
-// many pending/confirmed bookings, it's shown as fully booked.
-define('MAX_BOOKINGS_PER_DAY', 4);
-
-// Customers can't book an event sooner than this many days from today
-// (we need time to prepare items and schedule the crew).
-define('MIN_LEAD_DAYS', 3);
 define('MAX_ADVANCE_DAYS', 365);
 
 // Logged-in users are signed out after this long without any activity.
@@ -46,6 +41,9 @@ define('SESSION_IDLE_MINUTES', 120);
 // from the same IP) within the window, further attempts are refused.
 define('LOGIN_MAX_ATTEMPTS', 5);
 define('LOGIN_LOCK_MINUTES', 15);
+
+// Self-service password reset links expire after this many minutes.
+define('RESET_TOKEN_MINUTES', 60);
 
 // Uploaded photos (categories, items, services).
 define('UPLOAD_DIR', 'assets/uploads/');
@@ -63,8 +61,8 @@ define('PROOF_METHODS', ['gcash', 'bank_transfer']);
 // Most "waiting for review" proofs one booking can have at the same time.
 define('MAX_PENDING_PROOFS', 3);
 
-// Customers can cancel online up to this many days before the event.
-define('CANCEL_CUTOFF_DAYS', 3);
+// Local development email log (when $mail_enabled is false in db.local.php).
+define('MAIL_LOG_FILE', 'private-uploads/mail.log');
 
 define('EVENT_TYPES', [
     'Birthday', 'Wedding', 'Debut', 'Christening', 'Anniversary',

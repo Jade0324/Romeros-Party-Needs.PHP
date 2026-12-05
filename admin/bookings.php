@@ -19,6 +19,8 @@ if (in_array($status, BOOKING_STATUSES, true)) {
 }
 if ($view === 'upcoming') {
     $where[] = "b.status IN ('pending','confirmed') AND b.event_date >= ?"; $types .= 's'; $params[] = today();
+} elseif ($view === 'proofs') {
+    $where[] = "EXISTS (SELECT 1 FROM payment_proofs pp WHERE pp.booking_id = b.id AND pp.status = 'pending')";
 }
 if ($from) { $where[] = 'b.event_date >= ?'; $types .= 's'; $params[] = $from; }
 if ($to)   { $where[] = 'b.event_date <= ?'; $types .= 's'; $params[] = $to; }
@@ -35,7 +37,7 @@ $orderSql = " ORDER BY (b.status IN ('pending','confirmed') AND b.event_date >= 
                        CASE WHEN b.event_date >= CURDATE() THEN b.event_date END ASC,
                        b.event_date DESC, b.id DESC";
 $selectSql = "SELECT b.*, u.full_name, u.email, u.phone,
-                     COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id), 0) AS paid" . $fromSql . $orderSql;
+                     COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id" . payments_active_sql($conn, 'p') . "), 0) AS paid" . $fromSql . $orderSql;
 
 // The filters currently in use, so links (pages, export) keep them.
 $filterQuery = array_filter(['status' => $status, 'view' => $view, 'q' => $q, 'from' => $from, 'to' => $to, 'user' => $userFilter ?: '']);
@@ -76,7 +78,7 @@ require __DIR__ . '/../includes/admin-nav.php';
 
 function filter_link(string $label, array $query, bool $active): string
 {
-    return '<a class="pill ' . ($active ? 'active' : '') . '" href="bookings.php' . ($query ? '?' . http_build_query($query) : '') . '">' . e($label) . '</a>';
+    return '<a class="pill ' . ($active ? 'active' : '') . '" href="bookings.php' . ($query ? '?' . e(http_build_query($query)) : '') . '">' . e($label) . '</a>';
 }
 ?>
 
@@ -95,6 +97,7 @@ function filter_link(string $label, array $query, bool $active): string
     <?php
       echo filter_link('All', [], !$status && !$view);
       echo filter_link('Upcoming', ['view' => 'upcoming'], $view === 'upcoming');
+      echo filter_link('Proofs to check', ['view' => 'proofs'], $view === 'proofs');
       foreach (BOOKING_STATUSES as $s) {
           echo filter_link(ucfirst($s), ['status' => $s], $status === $s);
       }
@@ -103,6 +106,7 @@ function filter_link(string $label, array $query, bool $active): string
 
   <form class="filter-bar" method="GET">
     <?php if ($status): ?><input type="hidden" name="status" value="<?php echo e($status); ?>" /><?php endif; ?>
+    <?php if ($view): ?><input type="hidden" name="view" value="<?php echo e($view); ?>" /><?php endif; ?>
     <?php if ($userFilter): ?><input type="hidden" name="user" value="<?php echo $userFilter; ?>" /><?php endif; ?>
     <input type="search" name="q" placeholder="Reference, customer, venue…" value="<?php echo e($q); ?>" />
     <label>From <input type="date" name="from" value="<?php echo e($from); ?>" /></label>

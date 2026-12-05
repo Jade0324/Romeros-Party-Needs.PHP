@@ -32,10 +32,12 @@ $drift = abs(strtotime($dbInfo['now_db']) - time());
 check('Database', 'Database clock', $drift < 3600 ? 'ok' : 'warn', $drift < 3600 ? 'Matches the PHP clock' : 'Differs from PHP by ' . round($drift / 3600, 1) . ' h. Demo data uses the database date; bookings use PHP time.');
 
 $required = [
-    'users' => ['is_active', 'last_login_at'], 'login_attempts' => [], 'categories' => [], 'inventory_items' => ['image'],
-    'services' => [], 'blocked_dates' => [], 'bookings' => [], 'booking_items' => [], 'booking_services' => [],
-    'payments' => [], 'booking_logs' => [], 'appointments' => [], 'inquiries' => ['user_id', 'status'],
-    'payment_proofs' => ['review_note', 'payment_id'],
+    'settings' => [], 'users' => ['is_active', 'session_version', 'last_login_at'], 'password_resets' => [],
+    'login_attempts' => [], 'categories' => [], 'inventory_items' => ['image'],
+    'services' => [], 'packages' => [], 'package_items' => [], 'package_services' => [],
+    'blocked_dates' => [], 'bookings' => [], 'booking_items' => [], 'booking_services' => [],
+    'payments' => ['voided_at', 'void_reason'], 'booking_returns' => [], 'booking_logs' => [], 'appointments' => [],
+    'inquiries' => ['user_id', 'status'], 'payment_proofs' => ['review_note', 'payment_id'],
 ];
 $tables = array_column(db_all($conn, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"), 'TABLE_NAME');
 $missingTables = array_diff(array_keys($required), $tables);
@@ -54,7 +56,13 @@ check('Database', 'Schema up to date', $missingCols ? 'fail' : 'ok',
     $missingCols ? 'Missing columns: ' . implode(', ', $missingCols) . '. Run the files in db_setup/migrations/.' : 'All columns used by the app exist');
 
 // Indexes keep the dashboard and Reports fast as bookings pile up.
-$wantIndexes = ['bookings' => 'idx_booking_date_status', 'payments' => 'idx_pay_date', 'inquiries' => 'idx_inq_status', 'appointments' => 'idx_appt_slot'];
+$wantIndexes = [
+    'bookings' => 'idx_booking_date_status',
+    'payments' => 'idx_pay_date',
+    'inquiries' => 'idx_inq_status',
+    'appointments' => 'idx_appt_slot',
+    'payment_proofs' => 'idx_proof_status',
+];
 $missingIdx = [];
 foreach ($wantIndexes as $table => $index) {
     $has = db_value($conn, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?", "ss", [$table, $index]);
@@ -64,7 +72,7 @@ check('Database', 'Indexes', $missingIdx ? 'warn' : 'ok',
     $missingIdx ? 'Missing: ' . implode(', ', $missingIdx) . '. Everything works, but run db_setup/migrations/003_report_indexes.sql to keep pages fast.' : count($wantIndexes) . ' of ' . count($wantIndexes) . ' performance indexes present');
 
 $counts = [];
-foreach (['users', 'inventory_items', 'services', 'bookings', 'appointments', 'payments', 'payment_proofs', 'inquiries'] as $t) {
+foreach (['users', 'inventory_items', 'services', 'packages', 'bookings', 'appointments', 'payments', 'payment_proofs', 'inquiries'] as $t) {
     if (in_array($t, $tables, true)) $counts[$t] = (int) db_value($conn, "SELECT COUNT(*) FROM `$t`");
 }
 
@@ -104,7 +112,9 @@ check('App', 'Site address (BASE_URL)', 'ok', BASE_URL);
 check('App', 'Business rules', 'ok', 'Delivery ' . peso(DELIVERY_FEE) . ' · ' . MAX_BOOKINGS_PER_DAY . ' setups/day · ' . MIN_LEAD_DAYS . ' days notice · ' . (int) (DOWN_PAYMENT_RATE * 100) . '% down payment');
 $contactCount = count(business_contacts());
 check('App', 'Contact details', $contactCount ? 'ok' : 'warn',
-    $contactCount ? $contactCount . ' of 4 shown in the footer and on the Contact page' : 'None set yet. Fill in BUSINESS_PHONE / BUSINESS_EMAIL / BUSINESS_ADDRESS / BUSINESS_FACEBOOK in includes/config.php so customers can reach you');
+    $contactCount ? $contactCount . ' of 4 shown in the footer and on the Contact page' : 'None set yet. Fill them in under Admin -> Settings (or includes/config.php) so customers can reach you');
+check('App', 'Outgoing email', MAIL_ENABLED ? 'ok' : 'warn',
+    MAIL_ENABLED ? 'Enabled (from ' . MAIL_FROM . ')' : 'Local log mode (private-uploads/mail.log). Set $mail_enabled = true in includes/db.local.php on a live host.');
 
 $summary = array_count_values(array_column($checks, 'status'));
 $grouped = [];

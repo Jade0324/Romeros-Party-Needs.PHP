@@ -27,8 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $notes = post_str('notes');
 
     if (!in_array($purpose, APPOINTMENT_PURPOSES, true)) $errors[] = 'Please choose what the appointment is for.';
-    if ($err = appointment_date_error($conn, $date)) $errors[] = $err;
+    if ($err = appointment_date_error($conn, $date, is_admin())) $errors[] = $err;
     if (!$time || !in_array($time, APPOINTMENT_SLOTS, true)) $errors[] = 'Please pick one of the available time slots.';
+    if (mb_strlen($notes) > 255) $errors[] = 'Notes must be 255 characters or less.';
     if ($bookingId !== null) {
         if (!isset($bookingsById[$bookingId])) {
             $errors[] = 'Please choose one of your active bookings.';
@@ -40,11 +41,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$errors) {
         mysqli_begin_transaction($conn);
         try {
+            if ($bookingId !== null) {
+                $liveBooking = db_one($conn, "SELECT id, event_date, status FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE", "ii", [$bookingId, $uid]);
+                if (!$liveBooking || !in_array($liveBooking['status'], ['pending', 'confirmed'], true) || $liveBooking['event_date'] < today()) {
+                    $errors[] = 'That booking is no longer active.';
+                } elseif ($date > $liveBooking['event_date']) {
+                    $errors[] = 'The appointment has to be on or before the event date (' . fmt_date($liveBooking['event_date']) . ').';
+                }
+            }
+
             // Lock that day's appointments so two people can't take the same slot.
             db_all($conn, "SELECT id FROM appointments WHERE appointment_date = ? FOR UPDATE", "s", [$date]);
-            $slots = get_appointment_slots($conn, $date);
+            if (!$errors && ($err = appointment_date_error($conn, $date, is_admin()))) {
+                $errors[] = $err;
+            }
+            $slots = $errors ? [] : get_appointment_slots($conn, $date);
 
-            if (empty($slots[$time])) {
+            if ($errors) {
+                mysqli_rollback($conn);
+            } elseif (empty($slots[$time])) {
                 $errors[] = 'Sorry, that slot was just taken. Please pick another time.';
                 mysqli_rollback($conn);
             } else {
@@ -79,9 +94,9 @@ if (!$preselect && !empty($_GET['booking'])) {
     }
 }
 
-$selectedDate = clean_date($_POST['appointment_date'] ?? '') ?: '';
-$selectedTime = $_POST['appointment_time'] ?? '';
-$serverSlots = ($selectedDate && !appointment_date_error($conn, $selectedDate)) ? get_appointment_slots($conn, $selectedDate) : [];
+$selectedDate = clean_date(post_str('appointment_date')) ?: '';
+$selectedTime = post_str('appointment_time');
+$serverSlots = ($selectedDate && !appointment_date_error($conn, $selectedDate, is_admin())) ? get_appointment_slots($conn, $selectedDate) : [];
 
 $pageTitle = "Book an Appointment | Romero's Party Needs";
 $activePage = "appointment";
@@ -130,7 +145,8 @@ require_once 'includes/header.php';
     <div class="form-row">
       <label for="appointment_date">Date <span class="label-hint">(Monday–Saturday)</span></label>
       <input type="date" id="appointment_date" name="appointment_date" required
-             min="<?php echo date('Y-m-d', strtotime('+1 day')); ?>" value="<?php echo e($selectedDate); ?>" />
+             min="<?php echo date('Y-m-d', strtotime('+1 day')); ?>"
+             max="<?php echo date('Y-m-d', strtotime('+' . MAX_ADVANCE_DAYS . ' days')); ?>" value="<?php echo e($selectedDate); ?>" />
       <span class="date-status" id="slotStatus" aria-live="polite"></span>
     </div>
 

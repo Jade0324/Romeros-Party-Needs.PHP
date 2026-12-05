@@ -59,6 +59,7 @@ require_once 'includes/header.php';
   <form id="contactForm" class="js-validate" method="POST" action="contact.php" novalidate>
     <input type="hidden" name="contact_submit" value="1" />
     <?php echo csrf_field(); ?>
+    <?php echo honeypot_field(); ?>
 
     <div class="form-row">
       <label for="name">Name</label>

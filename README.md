@@ -26,25 +26,27 @@ A PHP and MySQL web application for **Romero's Party Needs**, featuring party eq
 | Page | What it does |
 |---|---|
 | `services.php` | Rentals and services with prices, loaded from the database. Pick a date to see what's still free that day. |
-| `book.php` | Booking form: availability calendar, live stock per item for the chosen date, hosts/organizers, running total and down payment. |
+| `book.php` | Booking form: quick-start **event packages**, availability calendar, live stock per item for the chosen date, hosts/organizers, running total and down payment. |
 | `booking.php?ref=…` | Booking details: status, setup schedule, items, payments, timeline, linked appointments, cancel, print slip. **Send a payment screenshot** (GCash / bank transfer) and see whether it was accepted. |
 | `book.php?edit=…` | Edit a booking while it's still pending (date, items, services); stock is re-checked. |
 | `appointment.php` | Book an ocular visit / planning consultation / showroom visit in a free time slot, optionally linked to a booking. |
 | `account.php` | My bookings, appointments, messages, profile, and password. |
+| `forgot-password.php` / `reset-password.php` | Self-service one-time password reset links (logged locally in `private-uploads/mail.log` when mail is off). |
 | `contact.php` | Inquiry form (linked to the account when logged in). |
 
 ### For admins (`/admin`)
 | Page | What it does |
 |---|---|
 | Dashboard | Bookings to confirm, **payment proofs to check**, new inquiries, upcoming events, money collected/outstanding, this week's setup schedule, appointments, low-stock warnings. |
-| Bookings | Search/filter all bookings (50 per page), **export to CSV**. On a booking: confirm / complete / cancel / restore, record payments, **accept or reject the customer's payment screenshot** (accepting records the payment), reschedule, edit items, internal notes. |
-| Calendar | Month view of setups and appointments. Click a day for the **day plan + truck load list**. Block/unblock dates. |
-| Inventory & Categories | Add/edit rental items and categories with photos; see reserved vs. free stock on any date. |
+| Bookings | Search/filter all bookings (50 per page, incl. **Proofs to check** queue), **export to CSV**. On a booking: confirm / complete / cancel / restore, record or **void/refund** payments, **accept or reject the customer's payment screenshot**, log **equipment returns & damages**, reschedule, edit items, internal notes. |
+| Calendar | Month view of setups and appointments. Click a day for the **printable day plan + truck load list**. Block/unblock dates. |
+| Inventory, Categories & Packages | Add/edit rental items and categories with photos, create reusable **event packages**, and see reserved vs. free stock on any date. |
 | Services | Add/edit services (with photos) and how many events each team can cover per day. |
-| Appointments / Inquiries / Customers | Manage each list; everything links back to the related bookings. |
+| Appointments / Inquiries / Customers | Manage each list (50 per page); everything links back to the related bookings. |
 | Reports | Booked value vs. money collected by month, top rental items, services, event types. Monthly summary and payments **CSV downloads**. |
-| Accounts | Create accounts, change roles, reset passwords, deactivate/reactivate users. |
-| System | Health check for installs and live deployments: PHP, database, schema, uploads, security. |
+| Accounts | Create accounts, change roles, reset passwords (signs out old sessions), deactivate/reactivate users. |
+| Settings | Edit contact details, GCash/bank payment details, delivery fee, down payment %, crew capacity, notice period and cancel cutoff from the browser. |
+| System | Health check for installs and live deployments: PHP, database, schema, uploads, email mode, security. |
 
 Admins can also use **Book now** to create a booking for a walk-in or phone customer.
 
@@ -93,7 +95,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 170 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment proofs, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 205 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 207 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
@@ -105,7 +107,7 @@ Runs 170 end-to-end checks as a guest, customers and an admin: stock limits, ful
 
 The demo data includes bookings, payments, a payment screenshot waiting for review (a plainly labelled sample), appointments, inquiries and a blocked date, all relative to the day you import, so the dashboard and calendar always have something to show. Two bookings share the same date on purpose to show stock and the host service being used up.
 
-## Business Rules (change in `includes/config.php`)
+## Business Rules (editable in Admin → Settings; defaults in `includes/config.php`)
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -129,8 +131,8 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 ├── 404.php                Styled "Page not found" for mistyped addresses (see .htaccess)
 ├── book.php, booking.php, appointment.php, account.php Customer pages (login required)
 ├── proof.php              Shows a payment screenshot to its owner and admins only
-├── login.php, signup.php, logout.php
-├── admin/                 Admin back office (admin role required), incl. reports.php, users.php, categories.php, system.php
+├── login.php, signup.php, logout.php, forgot-password.php, reset-password.php
+├── admin/                 Admin back office (admin role required), incl. reports.php, users.php, categories.php, settings.php, system.php
 ├── api/                   JSON endpoints used by jQuery
 │   ├── availability.php   Free stock + service slots for a date
 │   ├── calendar.php       Open/limited/full status for each day of a month
@@ -157,7 +159,7 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 ```
 
 ## Database Tables
-`users`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `payment_proofs`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`. See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
+`settings`, `users`, `password_resets`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `payment_proofs`, `booking_returns`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`. See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
 
 **Already have the database from an older version?** Import the files in `db_setup/migrations/` (in number order) instead of re-importing `db.sql`. That keeps your data.
 

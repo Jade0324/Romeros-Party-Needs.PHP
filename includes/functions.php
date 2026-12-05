@@ -62,21 +62,83 @@ if (isset($_SESSION['user_id'], $_SESSION['last_seen']) && time() - $_SESSION['l
 $_SESSION['last_seen'] = time();
 
 /**
+ * Load admin-editable business settings from the `settings` table and define
+ * the corresponding PHP constants (falling back to config.php defaults if the
+ * table hasn't been migrated yet or a key isn't set).
+ */
+function load_app_settings(mysqli $conn): void
+{
+    $rows = [];
+    try {
+        foreach (db_all($conn, "SELECT setting_key, setting_value FROM settings") as $r) {
+            $rows[$r['setting_key']] = (string) $r['setting_value'];
+        }
+    } catch (mysqli_sql_exception $ex) {
+        // Older DB before migration 005: fall back cleanly so System Check still opens.
+    }
+
+    foreach (($GLOBALS['APP_SETTING_DEFAULTS'] ?? []) as $key => [$const, $type, $default]) {
+        if (defined($const)) {
+            continue;
+        }
+        $raw = array_key_exists($key, $rows) ? $rows[$key] : $default;
+        $val = match ($type) {
+            'float' => (float) $raw,
+            'int'   => (int) $raw,
+            default => (string) $raw,
+        };
+        define($const, $val);
+    }
+}
+
+/** Save one or more admin-editable settings into the `settings` table. */
+function save_app_settings(mysqli $conn, array $values): void
+{
+    foreach ($values as $key => $val) {
+        if (!isset($GLOBALS['APP_SETTING_DEFAULTS'][$key])) {
+            continue;
+        }
+        db_exec(
+            $conn,
+            "INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
+            "ss",
+            [$key, (string) $val]
+        );
+    }
+}
+
+/**
  * Re-read the logged-in user from the database on every request, so that if
- * an admin deactivates an account or changes its role, it takes effect
- * immediately instead of at the next login.
+ * an admin deactivates an account, changes its role, or resets its password
+ * (bumping session_version), it takes effect immediately.
  */
 function refresh_session_user(mysqli $conn): void
 {
     if (!isset($_SESSION['user_id'])) {
         return;
     }
-    $user = db_one($conn, "SELECT id, full_name, email, role, is_active FROM users WHERE id = ?", "i", [(int) $_SESSION['user_id']]);
+    try {
+        $user = db_one($conn, "SELECT id, full_name, email, role, is_active, session_version FROM users WHERE id = ?", "i", [(int) $_SESSION['user_id']]);
+    } catch (mysqli_sql_exception $ex) {
+        // Fallback for older DBs before migration 005 adds session_version.
+        $user = db_one($conn, "SELECT id, full_name, email, role, is_active FROM users WHERE id = ?", "i", [(int) $_SESSION['user_id']]);
+    }
     if (!$user || !(int) $user['is_active']) {
         $_SESSION = [];
         session_regenerate_id(true);
         flash('error', 'Your account is no longer active. Please contact us if you think this is a mistake.');
         return;
+    }
+    if (isset($user['session_version'])) {
+        $dbVer = (int) $user['session_version'];
+        if (isset($_SESSION['session_version']) && (int) $_SESSION['session_version'] !== $dbVer) {
+            $_SESSION = [];
+            session_regenerate_id(true);
+            flash('info', 'Your password was changed. Please log in again.');
+            return;
+        }
+        $_SESSION['session_version'] = $dbVer;
     }
     $_SESSION['user_name'] = $user['full_name'];
     $_SESSION['user_email'] = $user['email'];
@@ -189,12 +251,36 @@ function redirect(string $path): void
 /** Re-fill a form field with what the user typed before a validation error. */
 function old(string $key, $default = ''): string
 {
-    return e($_POST[$key] ?? $default);
+    $v = $_POST[$key] ?? $default;
+    return e(is_scalar($v) ? (string) $v : (string) $default);
 }
 
+/** Read a plain-text POST field safely (ignores array values; output is always escaped via e()). */
 function post_str(string $key): string
 {
-    return trim(strip_tags((string) ($_POST[$key] ?? '')));
+    $v = $_POST[$key] ?? '';
+    return is_string($v) ? trim($v) : '';
+}
+
+/** Read a raw POST string without trimming (used for passwords). */
+function post_raw(string $key): string
+{
+    $v = $_POST[$key] ?? '';
+    return is_string($v) ? $v : '';
+}
+
+/** Hidden anti-bot honeypot field for public forms (real visitors never see it). */
+function honeypot_field(): string
+{
+    return '<div class="hp-field" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">'
+        . '<label for="company_website">Leave this blank</label>'
+        . '<input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off" value="" />'
+        . '</div>';
+}
+
+function honeypot_tripped(): bool
+{
+    return post_str('company_website') !== '';
 }
 
 // --------------------------------------------------------------------------
@@ -268,6 +354,9 @@ function login_user(array $user): void
     $_SESSION['user_email'] = $user['email'];
     $_SESSION['user_name'] = $user['full_name'];
     $_SESSION['user_role'] = $user['role'];
+    if (isset($user['session_version'])) {
+        $_SESSION['session_version'] = (int) $user['session_version'];
+    }
 }
 
 /** Send guests to the login page, then bring them back here afterwards. */
@@ -379,6 +468,15 @@ function db_exec(mysqli $conn, string $sql, string $types = '', array $params = 
     $id = (int) mysqli_insert_id($conn);
     mysqli_stmt_close($stmt);
     return $id;
+}
+
+/** Run an UPDATE/DELETE and return the number of rows actually changed. */
+function db_affected(mysqli $conn, string $sql, string $types = '', array $params = []): int
+{
+    $stmt = db_query($conn, $sql, $types, $params);
+    $rows = (int) mysqli_stmt_affected_rows($stmt);
+    mysqli_stmt_close($stmt);
+    return $rows;
 }
 
 // --------------------------------------------------------------------------

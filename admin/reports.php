@@ -10,11 +10,14 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/booking-functions.php';
 require_admin();
 
+$payActive = payments_active_sql($conn);
+$payActiveP = payments_active_sql($conn, 'p');
+
 // ---- Which year -------------------------------------------------------------
 $years = array_map('intval', array_column(db_all(
     $conn,
     "SELECT DISTINCT YEAR(event_date) AS y FROM bookings
-     UNION SELECT DISTINCT YEAR(paid_at) FROM payments
+     UNION SELECT DISTINCT YEAR(paid_at) FROM payments WHERE 1=1 $payActive
      UNION SELECT YEAR(CURDATE())
      ORDER BY y DESC"
 ), 'y'));
@@ -48,7 +51,7 @@ foreach (db_all(
 foreach (db_all(
     $conn,
     "SELECT MONTH(paid_at) AS m, SUM(amount) AS collected FROM payments
-     WHERE paid_at >= ? AND paid_at < ? GROUP BY MONTH(paid_at)",
+     WHERE paid_at >= ? AND paid_at < ? $payActive GROUP BY MONTH(paid_at)",
     "ss",
     [$yearStart, $nextYearStart]
 ) as $r) {
@@ -120,7 +123,7 @@ if ($export === 'payments') {
          JOIN bookings b ON b.id = p.booking_id
          JOIN users u ON u.id = b.user_id
          LEFT JOIN users r ON r.id = p.recorded_by
-         WHERE p.paid_at >= ? AND p.paid_at < ?
+         WHERE p.paid_at >= ? AND p.paid_at < ? $payActiveP
          ORDER BY p.paid_at, p.id",
         "ss",
         [$yearStart, $nextYearStart]

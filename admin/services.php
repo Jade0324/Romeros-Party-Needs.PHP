@@ -35,34 +35,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($name === '') $formErrors[] = 'Name is required.';
         if ($price < 0) $formErrors[] = 'Price must be zero or more.';
         if ($capacity < 1) $formErrors[] = 'Daily capacity must be at least 1.';
-        if ($sid && $capacity >= 1 && $capacity < ($used = max_future_service_use($conn, $sid))) {
-            $formErrors[] = "An upcoming date already has $used bookings for this service, so capacity can't go below $used.";
-        }
-        $current = $sid ? db_one($conn, "SELECT image FROM services WHERE id = ?", "i", [$sid]) : null;
+        $current = $sid ? db_one($conn, "SELECT id, image FROM services WHERE id = ?", "i", [$sid]) : null;
+        if ($sid && !$current) $formErrors[] = 'That service no longer exists.';
 
         $upload = save_uploaded_image('photo');
         if (isset($upload['error'])) $formErrors[] = $upload['error'];
 
         if (!$formErrors) {
-            // Keep the current photo unless a new one was uploaded or "Remove photo" was ticked.
-            $image = $current['image'] ?? null;
-            if ($upload['path']) {
-                delete_uploaded_image($image);
-                $image = $upload['path'];
-            } elseif (!empty($_POST['remove_photo'])) {
-                delete_uploaded_image($image);
-                $image = null;
+            mysqli_begin_transaction($conn);
+            try {
+                if ($sid) {
+                    $locked = db_one($conn, "SELECT id, image FROM services WHERE id = ? FOR UPDATE", "i", [$sid]);
+                    if (!$locked) {
+                        $formErrors[] = 'That service no longer exists.';
+                    } elseif ($capacity < ($used = max_future_service_use($conn, $sid))) {
+                        $formErrors[] = "An upcoming date already has $used bookings for this service, so capacity can't go below $used.";
+                    }
+                    $current = $locked;
+                }
+
+                if ($formErrors) {
+                    mysqli_rollback($conn);
+                    if ($upload['path'] ?? null) {
+                        delete_uploaded_image($upload['path']);
+                    }
+                } else {
+                    // Keep the current photo unless a new one was uploaded or "Remove photo" was ticked.
+                    $image = $current['image'] ?? null;
+                    $oldImageToDelete = null;
+                    if ($upload['path']) {
+                        $oldImageToDelete = $image;
+                        $image = $upload['path'];
+                    } elseif (!empty($_POST['remove_photo'])) {
+                        $oldImageToDelete = $image;
+                        $image = null;
+                    }
+                    if ($sid) {
+                        db_exec($conn, "UPDATE services SET name = ?, description = ?, price = ?, daily_capacity = ?, provider = ?, image = ? WHERE id = ?",
+                            "ssdissi", [$name, $description ?: null, $price, $capacity, $provider, $image, $sid]);
+                        mysqli_commit($conn);
+                        delete_uploaded_image($oldImageToDelete);
+                        flash('success', "$name updated.");
+                    } else {
+                        db_exec($conn, "INSERT INTO services (name, description, price, daily_capacity, provider, image) VALUES (?, ?, ?, ?, ?, ?)",
+                            "ssdiss", [$name, $description ?: null, $price, $capacity, $provider, $image]);
+                        mysqli_commit($conn);
+                        flash('success', "$name added.");
+                    }
+                    redirect('admin/services.php');
+                }
+            } catch (Throwable $ex) {
+                mysqli_rollback($conn);
+                if ($upload['path'] ?? null) {
+                    delete_uploaded_image($upload['path']);
+                }
+                error_log('Service save failed: ' . $ex->getMessage());
+                $formErrors[] = 'Could not save the service. Please try again.';
             }
-            if ($sid) {
-                db_exec($conn, "UPDATE services SET name = ?, description = ?, price = ?, daily_capacity = ?, provider = ?, image = ? WHERE id = ?",
-                    "ssdissi", [$name, $description ?: null, $price, $capacity, $provider, $image, $sid]);
-                flash('success', "$name updated.");
-            } else {
-                db_exec($conn, "INSERT INTO services (name, description, price, daily_capacity, provider, image) VALUES (?, ?, ?, ?, ?, ?)",
-                    "ssdiss", [$name, $description ?: null, $price, $capacity, $provider, $image]);
-                flash('success', "$name added.");
-            }
-            redirect('admin/services.php');
         } elseif ($upload['path'] ?? null) {
             delete_uploaded_image($upload['path']);
         }

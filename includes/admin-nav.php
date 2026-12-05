@@ -15,6 +15,7 @@ $adminTabs = [
     'customers'    => ['Customers', 'customers.php', 0],
     'reports'      => ['Reports', 'reports.php', 0],
     'users'        => ['Accounts', 'users.php', 0],
+    'settings'     => ['Settings', 'settings.php', 0],
     'system'       => ['System', 'system.php', 0],
 ];
 ?>

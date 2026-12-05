@@ -22,9 +22,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = post_str('full_name');
         $email = strtolower(post_str('email'));
         $phone = post_str('phone');
-        $role = in_array($_POST['role'] ?? '', ['customer', 'admin'], true) ? $_POST['role'] : 'customer';
+        $role = in_array(post_str('role'), ['customer', 'admin'], true) ? post_str('role') : 'customer';
         $active = isset($_POST['is_active']) ? 1 : 0;
-        $password = $_POST['password'] ?? '';
+        $password = post_raw('password');
         $existing = $uid ? db_one($conn, "SELECT * FROM users WHERE id = ?", "i", [$uid]) : null;
 
         if ($uid && !$existing) $formErrors[] = 'That account no longer exists.';
@@ -50,7 +50,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 db_exec($conn, "UPDATE users SET full_name = ?, email = ?, phone = ?, role = ?, is_active = ? WHERE id = ?",
                     "ssssii", [$name, $email, $phone ?: null, $role, $active, $uid]);
                 if ($password !== '') {
-                    db_exec($conn, "UPDATE users SET password = ? WHERE id = ?", "si", [password_hash($password, PASSWORD_DEFAULT), $uid]);
+                    try {
+                        db_exec($conn, "UPDATE users SET password = ?, session_version = session_version + 1 WHERE id = ?", "si", [password_hash($password, PASSWORD_DEFAULT), $uid]);
+                        if ($uid === $me) {
+                            $_SESSION['session_version'] = (int) db_value($conn, "SELECT session_version FROM users WHERE id = ?", "i", [$uid]);
+                        }
+                    } catch (mysqli_sql_exception $ex) {
+                        db_exec($conn, "UPDATE users SET password = ? WHERE id = ?", "si", [password_hash($password, PASSWORD_DEFAULT), $uid]);
+                    }
                 }
                 $changes = [];
                 if ($existing['role'] !== $role) $changes[] = "role is now $role";
@@ -104,18 +111,25 @@ $fRole = in_array($_GET['role'] ?? '', ['customer', 'admin'], true) ? $_GET['rol
 $fStatus = in_array($_GET['status'] ?? '', ['active', 'inactive'], true) ? $_GET['status'] : '';
 $q = trim($_GET['q'] ?? '');
 
-$where = ['(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)'];
+$where = ['(u.full_name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone, \'\') LIKE ?)'];
 $like = "%$q%";
 $types = 'sss';
 $params = [$like, $like, $like];
 if ($fRole) { $where[] = 'u.role = ?'; $types .= 's'; $params[] = $fRole; }
 if ($fStatus) { $where[] = 'u.is_active = ?'; $types .= 'i'; $params[] = $fStatus === 'active' ? 1 : 0; }
 
+$whereSql = implode(' AND ', $where);
+$perPage = 50;
+$totalFound = (int) db_value($conn, "SELECT COUNT(*) FROM users u WHERE $whereSql", $types, $params);
+$pages = max(1, (int) ceil($totalFound / $perPage));
+$page = min($pages, max(1, (int) ($_GET['page'] ?? 1)));
+
 $users = db_all(
     $conn,
     "SELECT u.*, (SELECT COUNT(*) FROM bookings b WHERE b.user_id = u.id) AS booking_count
-     FROM users u WHERE " . implode(' AND ', $where) . "
-     ORDER BY u.role = 'admin' DESC, u.is_active DESC, u.full_name",
+     FROM users u WHERE $whereSql
+     ORDER BY u.role = 'admin' DESC, u.is_active DESC, u.full_name
+     LIMIT $perPage OFFSET " . (($page - 1) * $perPage),
     $types,
     $params
 );
@@ -207,6 +221,7 @@ require __DIR__ . '/../includes/admin-nav.php';
       <?php else: ?>
         <p class="empty-state">No accounts match.</p>
       <?php endif; ?>
+      <?php echo pagination_links($page, $perPage, $totalFound, array_filter(['role' => $fRole, 'status' => $fStatus, 'q' => $q])); ?>
     </div>
 
     <div class="panel">

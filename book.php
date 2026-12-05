@@ -33,6 +33,18 @@ if (!empty($_GET['edit'])) {
 }
 $excludeId = $editing ? (int) $editing['id'] : 0;
 
+// Existing items/services & their locked-in prices when editing a booking.
+$existingItems = [];
+$existingServices = [];
+if ($editing) {
+    foreach (db_all($conn, "SELECT item_id, quantity, unit_price FROM booking_items WHERE booking_id = ?", "i", [$excludeId]) as $r) {
+        $existingItems[(int) $r['item_id']] = ['quantity' => (int) $r['quantity'], 'unit_price' => (float) $r['unit_price']];
+    }
+    foreach (db_all($conn, "SELECT service_id, price FROM booking_services WHERE booking_id = ?", "i", [$excludeId]) as $r) {
+        $existingServices[(int) $r['service_id']] = ['price' => (float) $r['price']];
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
 
@@ -81,11 +93,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         // ---- Availability check + save, as one transaction ----------------
-        // Locking this date's booking rows (FOR UPDATE) makes a second
-        // customer booking the same date wait until we're done. Without it,
-        // two people could both grab the last tent at the same moment.
+        // Lock the selected catalog rows first (always existing rows, avoiding
+        // InnoDB empty-range gap-lock deadlocks), then lock the date's bookings.
         mysqli_begin_transaction($conn);
         try {
+            lock_booking_resources($conn, array_keys($requestedItems), $requestedServices);
+
+            // Re-verify the booking's live status inside the transaction so an
+            // edit can't overwrite a booking that was just confirmed or cancelled.
+            if ($editing) {
+                $live = db_one($conn, "SELECT id, user_id, status, event_date, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$excludeId]);
+                $liveOwner = $live && (int) $live['user_id'] === current_user_id();
+                $stillEditable = $live && $live['event_date'] >= today() && (
+                    (is_admin() && in_array($live['status'], ['pending', 'confirmed'], true)) ||
+                    ($liveOwner && $live['status'] === 'pending')
+                );
+                if (!$stillEditable) {
+                    $errors[] = 'This booking can no longer be changed online (its status changed).';
+                } else {
+                    $editing = array_merge($editing, $live);
+                }
+            }
+
             // When editing, lock the old date too (its items are being released).
             $oldDate = $editing['event_date'] ?? $eventDate;
             db_all($conn, "SELECT id FROM bookings WHERE event_date IN (?, ?) FOR UPDATE", "ss", [$eventDate, $oldDate]);
@@ -93,14 +122,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Keeping the same date on an edit is always fine (the slot is
             // already ours); a new date has to pass the normal date rules.
             $keepingDate = $editing && $eventDate === $editing['event_date'];
-            if (!$keepingDate && ($dateError = event_date_error($conn, $eventDate, $excludeId))) {
+            if (!$keepingDate && ($dateError = event_date_error($conn, $eventDate, $excludeId, is_admin()))) {
                 $errors[] = $dateError;
             }
+            if ($editing && $eventDate < $editing['event_date'] && count_later_appointments($conn, $excludeId, $eventDate) > 0) {
+                $errors[] = 'This booking has a scheduled appointment after ' . fmt_date($eventDate) . '. Cancel or reschedule the appointment first.';
+            }
 
-            $available = get_item_availability($conn, $eventDate, $excludeId);
+            // On edit, include hidden items/services already on this booking so
+            // they aren't lost, and preserve their locked-in booking prices.
+            $available = get_item_availability($conn, $eventDate, $excludeId, !$editing);
             $itemsTotal = 0;
+            $itemUnitPrices = [];
             foreach ($requestedItems as $itemId => $qty) {
-                if (!isset($available[$itemId])) {
+                if (!isset($available[$itemId]) || (!(int) $available[$itemId]['is_active'] && !isset($existingItems[$itemId]))) {
                     $errors[] = 'One of the selected items is no longer offered.';
                     continue;
                 }
@@ -108,28 +143,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($qty > $item['available']) {
                     $errors[] = "Only {$item['available']} × {$item['name']} left on " . fmt_date($eventDate) . " (you asked for $qty).";
                 }
-                $itemsTotal += $qty * (float) $item['price'];
+                $unitPrice = ($editing && isset($existingItems[$itemId])) ? $existingItems[$itemId]['unit_price'] : (float) $item['price'];
+                $itemUnitPrices[$itemId] = $unitPrice;
+                $itemsTotal += $qty * $unitPrice;
             }
 
-            $serviceRows = get_service_availability($conn, $eventDate, $excludeId);
+            $serviceRows = get_service_availability($conn, $eventDate, $excludeId, !$editing);
             $servicesTotal = 0;
+            $servicePrices = [];
             foreach ($requestedServices as $serviceId) {
-                if (!isset($serviceRows[$serviceId])) {
+                if (!isset($serviceRows[$serviceId]) || (!(int) $serviceRows[$serviceId]['is_active'] && !isset($existingServices[$serviceId]))) {
                     $errors[] = 'One of the selected services is no longer offered.';
                     continue;
                 }
                 if ($serviceRows[$serviceId]['remaining'] < 1) {
                     $errors[] = $serviceRows[$serviceId]['name'] . ' is fully booked on ' . fmt_date($eventDate) . '.';
                 }
-                $servicesTotal += (float) $serviceRows[$serviceId]['price'];
+                $svcPrice = ($editing && isset($existingServices[$serviceId])) ? $existingServices[$serviceId]['price'] : (float) $serviceRows[$serviceId]['price'];
+                $servicePrices[$serviceId] = $svcPrice;
+                $servicesTotal += $svcPrice;
+            }
+
+            $deliveryFee = $requestedItems ? DELIVERY_FEE : 0;
+            $total = $itemsTotal + $servicesTotal + $deliveryFee;
+
+            if ($editing && !$errors) {
+                $alreadyPaid = booking_amount_paid($conn, $excludeId);
+                if ($total + 0.001 < $alreadyPaid) {
+                    $errors[] = 'The new total (' . peso($total) . ') cannot be less than the amount already paid (' . peso($alreadyPaid) . '). Void or adjust payments first.';
+                }
             }
 
             if ($errors) {
                 mysqli_rollback($conn);
             } else {
-                $deliveryFee = $requestedItems ? DELIVERY_FEE : 0;
-                $total = $itemsTotal + $servicesTotal + $deliveryFee;
-
                 if ($editing) {
                     // Update the booking and replace its items/services.
                     $bookingId = (int) $editing['id'];
@@ -160,7 +207,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 foreach ($requestedItems as $itemId => $qty) {
-                    $price = (float) $available[$itemId]['price'];
+                    $price = $itemUnitPrices[$itemId];
                     db_exec(
                         $conn,
                         "INSERT INTO booking_items (booking_id, item_id, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?)",
@@ -173,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $conn,
                         "INSERT INTO booking_services (booking_id, service_id, price) VALUES (?, ?, ?)",
                         "iid",
-                        [$bookingId, $serviceId, (float) $serviceRows[$serviceId]['price']]
+                        [$bookingId, $serviceId, $servicePrices[$serviceId]]
                     );
                 }
 
@@ -188,6 +235,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 mysqli_commit($conn);
+
+                if (!$editing) {
+                    notify_booking_customer(
+                        $conn,
+                        $bookingId,
+                        'Booking received',
+                        'We received your booking request for ' . fmt_date($eventDate) . ' (estimated total: ' . peso($total) . '). Your items are held while our team reviews and confirms it.'
+                    );
+                }
 
                 flash('success', $editing ? "Booking $reference updated." : "Booking $reference received! We'll review it and confirm shortly.");
                 redirect(is_admin() ? "admin/booking.php?id=$bookingId" : "booking.php?ref=$reference");
@@ -217,10 +273,49 @@ if ($editing && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     ];
 }
 
-$selectedDate = clean_date($_POST['event_date'] ?? '') ?: '';
+$packages = !$editing ? get_event_packages($conn, true) : [];
+$preselectedPackage = null;
+if (!$editing && $_SERVER['REQUEST_METHOD'] !== 'POST' && !empty($_GET['package']) && is_string($_GET['package'])) {
+    $wantSlug = trim($_GET['package']);
+    foreach ($packages as $pkg) {
+        if ($pkg['slug'] === $wantSlug) {
+            $preselectedPackage = $pkg;
+            if (!empty($pkg['event_type'])) {
+                $_POST['event_type'] = $pkg['event_type'];
+            }
+            $_POST['guest_count'] = (string) $pkg['guest_count'];
+            $_POST['items'] = [];
+            foreach ($pkg['items'] as $pit) {
+                $_POST['items'][$pit['item_id']] = $pit['quantity'];
+            }
+            $_POST['services'] = array_column($pkg['services'], 'service_id');
+            break;
+        }
+    }
+}
+
+$selectedDate = clean_date(is_string($_POST['event_date'] ?? null) ? $_POST['event_date'] : ($_GET['date'] ?? '')) ?: '';
 $categories = db_all($conn, "SELECT * FROM categories ORDER BY sort_order");
-$items = get_item_availability($conn, $selectedDate ?: null, $excludeId);
-$services = get_service_availability($conn, $selectedDate ?: null, $excludeId);
+$allItems = get_item_availability($conn, $selectedDate ?: null, $excludeId, !$editing);
+$items = [];
+foreach ($allItems as $id => $it) {
+    if ((int) $it['is_active'] === 1 || isset($existingItems[$id])) {
+        if ($editing && isset($existingItems[$id])) {
+            $it['price'] = $existingItems[$id]['unit_price'];
+        }
+        $items[$id] = $it;
+    }
+}
+$allServices = get_service_availability($conn, $selectedDate ?: null, $excludeId, !$editing);
+$services = [];
+foreach ($allServices as $sid => $svc) {
+    if ((int) $svc['is_active'] === 1 || isset($existingServices[$sid])) {
+        if ($editing && isset($existingServices[$sid])) {
+            $svc['price'] = $existingServices[$sid]['price'];
+        }
+        $services[$sid] = $svc;
+    }
+}
 
 $itemsByCategory = [];
 foreach ($items as $item) {
@@ -265,6 +360,55 @@ require_once 'includes/header.php';
     <?php echo csrf_field(); ?>
     <div class="booking-layout">
       <div class="booking-main">
+
+        <?php if (!$editing && $packages): ?>
+          <div class="panel" id="packagesPanel">
+            <h2 class="panel-title">Quick-start packages <span class="label-hint">(optional)</span></h2>
+            <p class="panel-note">Start from a ready-made setup — you can change any item, quantity or service below.</p>
+            <div class="service-options">
+              <?php foreach ($packages as $pkg):
+                  $pkgItemsMap = [];
+                  $pkgSummary = [];
+                  foreach ($pkg['items'] as $pit) {
+                      $pkgItemsMap[(string) $pit['item_id']] = (int) $pit['quantity'];
+                      $pkgSummary[] = $pit['quantity'] . ' × ' . $pit['name'];
+                  }
+                  $pkgServiceIds = [];
+                  foreach ($pkg['services'] as $psvc) {
+                      $pkgServiceIds[] = (int) $psvc['service_id'];
+                      $pkgSummary[] = $psvc['name'];
+                  }
+                  $pkgPayload = json_encode([
+                      'name' => $pkg['name'],
+                      'event_type' => $pkg['event_type'] ?? '',
+                      'guest_count' => (int) $pkg['guest_count'],
+                      'items' => (object) $pkgItemsMap,
+                      'services' => $pkgServiceIds,
+                  ], JSON_UNESCAPED_UNICODE);
+              ?>
+                <div class="service-option" style="cursor:default">
+                  <div class="service-option-body" style="width:100%">
+                    <span class="service-option-name"><?php echo e($pkg['name']); ?></span>
+                    <span class="service-option-desc">
+                      <?php echo e(($pkg['event_type'] ? $pkg['event_type'] . ' · ' : '') . (int) $pkg['guest_count'] . ' guests'); ?>
+                      <?php if (!empty($pkg['description'])): ?> — <?php echo e($pkg['description']); ?><?php endif; ?>
+                    </span>
+                    <span class="small muted"><?php echo e(implode(', ', $pkgSummary)); ?></span>
+                    <span class="service-option-price" style="margin-top:.35rem">Est. <?php echo peso($pkg['estimated_total']); ?></span>
+                    <div style="margin-top:.55rem">
+                      <button type="button" class="btn-ghost apply-package-btn" data-package="<?php echo e($pkgPayload); ?>">Apply package</button>
+                    </div>
+                  </div>
+                </div>
+              <?php endforeach; ?>
+            </div>
+            <p class="label-hint" id="packageStatus" aria-live="polite" style="margin-top:.75rem"><?php
+              if ($preselectedPackage) {
+                  echo e('Started with "' . $preselectedPackage['name'] . '". Pick an event date and adjust anything below.');
+              }
+            ?></p>
+          </div>
+        <?php endif; ?>
 
         <!-- Step 1: event details -------------------------------------- -->
         <fieldset class="panel">
@@ -318,6 +462,7 @@ require_once 'includes/header.php';
                 <label for="guest_count">Number of guests</label>
                 <input type="number" id="guest_count" name="guest_count" min="1" max="2000" required value="<?php echo old('guest_count'); ?>" />
                 <span class="label-hint" id="guestHint"></span>
+                <button type="button" class="link-btn guest-suggest-btn" id="suggestFromGuests" hidden>Fill suggested chairs &amp; tables</button>
               </div>
             </div>
           </div>

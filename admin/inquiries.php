@@ -18,6 +18,16 @@ $validStatus = in_array($status, ['new', 'replied', 'closed'], true);
 
 // Match inquiries to an account by user_id, or by email for guests who
 // later signed up — so the admin can jump straight to their bookings.
+$perPage = 50;
+$totalFound = (int) db_value(
+    $conn,
+    "SELECT COUNT(*) FROM inquiries q" . ($validStatus ? " WHERE q.status = ?" : ""),
+    $validStatus ? "s" : "",
+    $validStatus ? [$status] : []
+);
+$pages = max(1, (int) ceil($totalFound / $perPage));
+$page = min($pages, max(1, (int) ($_GET['page'] ?? 1)));
+
 $inquiries = db_all(
     $conn,
     "SELECT q.*, COALESCE(q.user_id, u.id) AS account_id,
@@ -25,7 +35,7 @@ $inquiries = db_all(
      FROM inquiries q
      LEFT JOIN users u ON u.email = q.email
      " . ($validStatus ? "WHERE q.status = ?" : "") . "
-     ORDER BY q.status = 'new' DESC, q.created_at DESC LIMIT 300",
+     ORDER BY q.status = 'new' DESC, q.created_at DESC LIMIT $perPage OFFSET " . (($page - 1) * $perPage),
     $validStatus ? "s" : "",
     $validStatus ? [$status] : []
 );
@@ -38,7 +48,7 @@ require __DIR__ . '/../includes/admin-nav.php';
 ?>
 
 <section class="container admin-page">
-  <div class="admin-head"><h1 class="admin-title">Inquiries</h1></div>
+  <div class="admin-head"><h1 class="admin-title">Inquiries <span class="muted">(<?php echo $totalFound; ?>)</span></h1></div>
   <div class="pill-row">
     <a class="pill <?php echo !$validStatus ? 'active' : ''; ?>" href="inquiries.php">All</a>
     <?php foreach (['new', 'replied', 'closed'] as $s): ?>
@@ -79,6 +89,7 @@ require __DIR__ . '/../includes/admin-nav.php';
   <?php else: ?>
     <p class="empty-state">No inquiries here.</p>
   <?php endif; ?>
+  <?php echo pagination_links($page, $perPage, $totalFound, array_filter(['status' => $validStatus ? $status : ''])); ?>
 </section>
 
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

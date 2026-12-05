@@ -32,8 +32,9 @@ function count_active_bookings(mysqli $conn, string $date, int $excludeBookingId
 /**
  * Checks the date-level rules (lead time, blocked dates, crew capacity).
  * Returns an error message, or null if the date can take a new booking.
+ * $includeReason: show the admin's internal block reason (admins only).
  */
-function event_date_error(mysqli $conn, ?string $date, int $excludeBookingId = 0): ?string
+function event_date_error(mysqli $conn, ?string $date, int $excludeBookingId = 0, bool $includeReason = false): ?string
 {
     if (!$date) {
         return 'Please choose a valid event date.';
@@ -48,12 +49,61 @@ function event_date_error(mysqli $conn, ?string $date, int $excludeBookingId = 0
         return 'We only take bookings up to one year ahead.';
     }
     if ($reason = get_blocked_reason($conn, $date)) {
-        return 'Sorry, we\'re not taking bookings on ' . fmt_date($date) . ' (' . $reason . ').';
+        return 'Sorry, we\'re not taking bookings on ' . fmt_date($date) . ($includeReason ? ' (' . $reason . ').' : ' (closed).');
     }
     if (count_active_bookings($conn, $date, $excludeBookingId) >= MAX_BOOKINGS_PER_DAY) {
         return 'Our crew is fully booked on ' . fmt_date($date) . '. Please pick another date.';
     }
     return null;
+}
+
+/** The most of this item held by bookings on any single upcoming date. */
+function max_future_reserved(mysqli $conn, int $itemId): int
+{
+    return (int) db_value(
+        $conn,
+        "SELECT COALESCE(MAX(t.reserved), 0) FROM (
+            SELECT SUM(bi.quantity) AS reserved
+            FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
+            WHERE bi.item_id = ? AND b.status IN " . ACTIVE_STATUSES_SQL . " AND b.event_date >= ?
+            GROUP BY b.event_date
+         ) t",
+        "is",
+        [$itemId, today()]
+    );
+}
+
+/**
+ * Lock existing catalog rows (sorted by id) before checking availability in
+ * a transaction. Locking real rows avoids InnoDB's empty-range gap-lock
+ * deadlock when two customers book the same last item on an empty date.
+ */
+function lock_booking_resources(mysqli $conn, array $itemIds, array $serviceIds): void
+{
+    $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds))));
+    sort($itemIds);
+    if ($itemIds) {
+        $placeholders = implode(',', array_fill(0, count($itemIds), '?'));
+        db_all($conn, "SELECT id FROM inventory_items WHERE id IN ($placeholders) ORDER BY id FOR UPDATE", str_repeat('i', count($itemIds)), $itemIds);
+    }
+
+    $serviceIds = array_values(array_unique(array_filter(array_map('intval', $serviceIds))));
+    sort($serviceIds);
+    if ($serviceIds) {
+        $placeholders = implode(',', array_fill(0, count($serviceIds), '?'));
+        db_all($conn, "SELECT id FROM services WHERE id IN ($placeholders) ORDER BY id FOR UPDATE", str_repeat('i', count($serviceIds)), $serviceIds);
+    }
+}
+
+/** Scheduled appointments on $bookingId that would fall AFTER $newEventDate. */
+function count_later_appointments(mysqli $conn, int $bookingId, string $newEventDate): int
+{
+    return (int) db_value(
+        $conn,
+        "SELECT COUNT(*) FROM appointments WHERE booking_id = ? AND status = 'scheduled' AND appointment_date > ?",
+        "is",
+        [$bookingId, $newEventDate]
+    );
 }
 
 /**
@@ -189,9 +239,35 @@ function add_booking_log(mysqli $conn, int $bookingId, string $action, string $n
     );
 }
 
+/**
+ * Returns " AND voided_at IS NULL" once migration 005 has been applied, or ""
+ * on older databases so pages stay readable before running migration 005.
+ */
+function payments_active_sql(mysqli $conn, string $alias = ''): string
+{
+    static $has = null;
+    if ($has === null) {
+        $has = (int) db_value(
+            $conn,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'voided_at'"
+        ) > 0;
+    }
+    if (!$has) {
+        return '';
+    }
+    $col = $alias !== '' ? $alias . '.voided_at' : 'voided_at';
+    return " AND $col IS NULL";
+}
+
 function booking_amount_paid(mysqli $conn, int $bookingId): float
 {
-    return (float) db_value($conn, "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = ?", "i", [$bookingId]);
+    return (float) db_value(
+        $conn,
+        "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = ?" . payments_active_sql($conn),
+        "i",
+        [$bookingId]
+    );
 }
 
 function payment_status(float $total, float $paid): string
@@ -200,6 +276,34 @@ function payment_status(float $total, float $paid): string
         return 'unpaid';
     }
     return $paid + 0.009 >= $total ? 'paid' : 'partial';
+}
+
+/** Email the booking's customer about an update (non-blocking; never throws). */
+function notify_booking_customer(mysqli $conn, int $bookingId, string $subject, string $message): void
+{
+    if (!function_exists('send_app_mail')) {
+        return;
+    }
+    try {
+        $row = db_one(
+            $conn,
+            "SELECT b.reference, b.event_type, b.event_date, u.full_name, u.email
+             FROM bookings b JOIN users u ON u.id = b.user_id WHERE b.id = ?",
+            "i",
+            [$bookingId]
+        );
+        if (!$row || empty($row['email'])) {
+            return;
+        }
+        $body = "Hi {$row['full_name']},\n\n"
+            . trim($message) . "\n\n"
+            . "Booking: {$row['reference']} ({$row['event_type']} on " . fmt_date($row['event_date']) . ")\n"
+            . "View booking: " . absolute_url('booking.php?ref=' . urlencode($row['reference'])) . "\n\n"
+            . "— " . BUSINESS_NAME . "\n";
+        send_app_mail($row['email'], "[{$row['reference']}] $subject", $body);
+    } catch (Throwable $ex) {
+        error_log('Booking email failed: ' . $ex->getMessage());
+    }
 }
 
 /** A booking plus everything attached to it, for the detail pages. */
@@ -234,12 +338,25 @@ function get_booking_details(mysqli $conn, int $bookingId): ?array
         "i",
         [$bookingId]
     );
-    $booking['payments'] = db_all(
-        $conn,
-        "SELECT * FROM payments WHERE booking_id = ? ORDER BY paid_at",
-        "i",
-        [$bookingId]
-    );
+    try {
+        $booking['payments'] = db_all(
+            $conn,
+            "SELECT p.*, r.full_name AS recorded_by_name, v.full_name AS voided_by_name
+             FROM payments p
+             LEFT JOIN users r ON r.id = p.recorded_by
+             LEFT JOIN users v ON v.id = p.voided_by
+             WHERE p.booking_id = ? ORDER BY p.paid_at, p.id",
+            "i",
+            [$bookingId]
+        );
+    } catch (mysqli_sql_exception $ex) {
+        $booking['payments'] = db_all(
+            $conn,
+            "SELECT * FROM payments WHERE booking_id = ? ORDER BY paid_at, id",
+            "i",
+            [$bookingId]
+        );
+    }
     $booking['logs'] = db_all(
         $conn,
         "SELECT l.*, u.full_name AS by_name FROM booking_logs l
@@ -260,10 +377,27 @@ function get_booking_details(mysqli $conn, int $bookingId): ?array
         "i",
         [$bookingId]
     );
+    try {
+        $booking['returns'] = db_all(
+            $conn,
+            "SELECT r.*, i.name, i.unit, u.full_name AS recorded_by_name
+             FROM booking_returns r
+             JOIN inventory_items i ON i.id = r.item_id
+             LEFT JOIN users u ON u.id = r.recorded_by
+             WHERE r.booking_id = ? ORDER BY r.id",
+            "i",
+            [$bookingId]
+        );
+    } catch (mysqli_sql_exception $ex) {
+        $booking['returns'] = [];
+    }
 
-    $booking['amount_paid'] = array_sum(array_column($booking['payments'], 'amount'));
+    $activePayments = array_filter($booking['payments'], fn ($p) => empty($p['voided_at']));
+    $booking['active_payments'] = array_values($activePayments);
+    $booking['amount_paid'] = array_sum(array_column($booking['active_payments'], 'amount'));
     $booking['balance'] = max(0, (float) $booking['total_amount'] - $booking['amount_paid']);
     $booking['payment_status'] = payment_status((float) $booking['total_amount'], $booking['amount_paid']);
+    $booking['damage_total'] = array_sum(array_column($booking['returns'], 'damage_fee'));
     return $booking;
 }
 
@@ -331,7 +465,227 @@ function proof_badge(string $status): string
         'rejected' => ['unpaid', 'Not accepted'],
     ];
     [$class, $label] = $map[$status] ?? ['pending', ucfirst($status)];
-    return '<span class="status-badge status-' . $class . '">' . $label . '</span>';
+    return '<span class="status-badge status-' . e($class) . '">' . e($label) . '</span>';
+}
+
+/**
+ * Record a manual payment inside a transaction locking the booking row,
+ * so concurrent submissions can never overpay a booking.
+ * Returns an error message, or null on success.
+ */
+function record_booking_payment(mysqli $conn, int $bookingId, float $amount, string $method, string $refNo, string $paidOn, string $note, int $adminId): ?string
+{
+    $amount = round($amount, 2);
+    if (!isset(PAYMENT_METHODS[$method])) {
+        return 'Choose a payment method.';
+    }
+
+    mysqli_begin_transaction($conn);
+    try {
+        $booking = db_one($conn, "SELECT id, status, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+        if (!$booking) {
+            mysqli_rollback($conn);
+            return 'Booking not found.';
+        }
+        if ($booking['status'] === 'cancelled') {
+            mysqli_rollback($conn);
+            return "Cancelled bookings can't take payments.";
+        }
+        $balance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
+        if ($amount <= 0 || $amount > $balance + 0.001) {
+            mysqli_rollback($conn);
+            return 'Enter an amount between ' . peso(0.01) . ' and the balance of ' . peso($balance) . '.';
+        }
+        $paidAt = $paidOn . ' ' . date('H:i:s');
+        db_exec(
+            $conn,
+            "INSERT INTO payments (booking_id, amount, method, reference_no, notes, paid_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "idssssi",
+            [$bookingId, $amount, $method, $refNo !== '' ? $refNo : null, $note !== '' ? $note : null, $paidAt, $adminId]
+        );
+        add_booking_log($conn, $bookingId, 'payment', 'Payment of ' . number_format($amount, 2) . ' received (' . PAYMENT_METHODS[$method] . ')', $adminId);
+        mysqli_commit($conn);
+    } catch (Throwable $ex) {
+        mysqli_rollback($conn);
+        error_log('record_booking_payment failed: ' . $ex->getMessage());
+        return 'Could not record payment. Please try again.';
+    }
+
+    $newBalance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
+    notify_booking_customer(
+        $conn,
+        $bookingId,
+        'Payment received',
+        'We recorded your payment of ' . peso($amount) . ' (' . PAYMENT_METHODS[$method] . '). Remaining balance: ' . peso($newBalance) . '.'
+    );
+    return null;
+}
+
+/**
+ * Void/refund a previously recorded payment (audit-safe: never hard-deleted).
+ * Returns an error message, or null on success.
+ */
+function void_booking_payment(mysqli $conn, int $bookingId, int $paymentId, string $reason, int $adminId): ?string
+{
+    $reason = mb_substr(trim($reason), 0, 255);
+    if ($reason === '') {
+        return 'Please enter a reason for voiding or refunding this payment.';
+    }
+
+    mysqli_begin_transaction($conn);
+    try {
+        $booking = db_one($conn, "SELECT id FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+        $pay = db_one($conn, "SELECT * FROM payments WHERE id = ? AND booking_id = ? FOR UPDATE", "ii", [$paymentId, $bookingId]);
+        if (!$booking || !$pay) {
+            mysqli_rollback($conn);
+            return 'That payment was not found.';
+        }
+        if (!empty($pay['voided_at'])) {
+            mysqli_rollback($conn);
+            return 'That payment was already voided.';
+        }
+        db_exec(
+            $conn,
+            "UPDATE payments SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?",
+            "sisi",
+            [date('Y-m-d H:i:s'), $adminId, $reason, $paymentId]
+        );
+        $method = PAYMENT_METHODS[$pay['method']] ?? $pay['method'];
+        add_booking_log(
+            $conn,
+            $bookingId,
+            'payment_voided',
+            'Payment of ' . number_format((float) $pay['amount'], 2) . " ($method) voided — " . mb_substr($reason, 0, 180),
+            $adminId
+        );
+        mysqli_commit($conn);
+    } catch (Throwable $ex) {
+        mysqli_rollback($conn);
+        error_log('void_booking_payment failed: ' . $ex->getMessage());
+        return 'Could not void that payment. Please try again.';
+    }
+
+    return null;
+}
+
+/**
+ * Save post-event equipment return & damage/missing check for a booking.
+ * $entries: [item_id => ['returned' => int, 'damaged' => int, 'missing' => int, 'fee' => float, 'note' => string, 'deduct' => bool]]
+ * Returns an error message, or null on success.
+ */
+function save_booking_returns(mysqli $conn, int $bookingId, array $entries, int $adminId): ?string
+{
+    mysqli_begin_transaction($conn);
+    try {
+        $booking = db_one($conn, "SELECT id, status, event_date FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+        if (!$booking) {
+            mysqli_rollback($conn);
+            return 'Booking not found.';
+        }
+        if (!in_array($booking['status'], ['confirmed', 'completed'], true)) {
+            mysqli_rollback($conn);
+            return 'Equipment returns can only be logged for confirmed or completed bookings.';
+        }
+        if ($booking['status'] === 'confirmed' && $booking['event_date'] > today()) {
+            mysqli_rollback($conn);
+            return 'Equipment returns can be recorded on or after the event date.';
+        }
+
+        $items = db_all(
+            $conn,
+            "SELECT bi.item_id, bi.quantity, i.name, i.total_quantity
+             FROM booking_items bi JOIN inventory_items i ON i.id = bi.item_id
+             WHERE bi.booking_id = ? ORDER BY bi.item_id",
+            "i",
+            [$bookingId]
+        );
+        if (!$items) {
+            mysqli_rollback($conn);
+            return 'This booking has no rental items to inspect.';
+        }
+
+        lock_booking_resources($conn, array_column($items, 'item_id'), []);
+        $existing = [];
+        foreach (db_all($conn, "SELECT * FROM booking_returns WHERE booking_id = ? FOR UPDATE", "i", [$bookingId]) as $exRow) {
+            $existing[(int) $exRow['item_id']] = $exRow;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $issues = [];
+        $totalFee = 0.0;
+        $toSave = [];
+
+        foreach ($items as $it) {
+            $iid = (int) $it['item_id'];
+            $rented = (int) $it['quantity'];
+            $in = $entries[$iid] ?? [];
+            $damaged = max(0, (int) ($in['damaged'] ?? 0));
+            $missing = max(0, (int) ($in['missing'] ?? 0));
+            $returned = isset($in['returned']) && $in['returned'] !== ''
+                ? max(0, (int) $in['returned'])
+                : max(0, $rented - $damaged - $missing);
+            $fee = round(max(0, (float) ($in['fee'] ?? 0)), 2);
+            $note = mb_substr(trim((string) ($in['note'] ?? '')), 0, 255);
+            $wantDeduct = !empty($in['deduct']) && ($damaged + $missing) > 0;
+
+            if ($returned + $damaged + $missing !== $rented) {
+                mysqli_rollback($conn);
+                return "{$it['name']}: returned ($returned) + damaged ($damaged) + missing ($missing) must equal rented ($rented).";
+            }
+
+            // Calculate inventory deduction delta if admin wants lost/damaged items removed from stock.
+            $prevDeducted = (int) ($existing[$iid]['stock_deducted'] ?? 0);
+            $newDeducted = $wantDeduct ? ($damaged + $missing) : 0;
+            $delta = $newDeducted - $prevDeducted;
+            if ($delta > 0) {
+                $currentOwned = (int) db_value($conn, "SELECT total_quantity FROM inventory_items WHERE id = ?", "i", [$iid]);
+                $held = max_future_reserved($conn, $iid);
+                if ($currentOwned - $delta < $held) {
+                    mysqli_rollback($conn);
+                    return "{$it['name']}: cannot deduct $delta from inventory (owned $currentOwned, upcoming bookings need $held). Uncheck stock deduction or adjust inventory later.";
+                }
+            }
+
+            $toSave[] = [$iid, $rented, $returned, $damaged, $missing, $fee, $newDeducted, $delta, $note, $it['name']];
+            $totalFee += $fee;
+            if ($damaged > 0 || $missing > 0) {
+                $parts = [];
+                if ($damaged > 0) $parts[] = "$damaged damaged";
+                if ($missing > 0) $parts[] = "$missing missing";
+                $issues[] = "{$it['name']} (" . implode(', ', $parts) . ')';
+            }
+        }
+
+        foreach ($toSave as [$iid, $rented, $returned, $damaged, $missing, $fee, $newDeducted, $delta, $note]) {
+            db_exec(
+                $conn,
+                "INSERT INTO booking_returns (booking_id, item_id, rented_qty, returned_qty, damaged_qty, missing_qty, damage_fee, stock_deducted, notes, recorded_by, recorded_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                   rented_qty = VALUES(rented_qty), returned_qty = VALUES(returned_qty),
+                   damaged_qty = VALUES(damaged_qty), missing_qty = VALUES(missing_qty),
+                   damage_fee = VALUES(damage_fee), stock_deducted = VALUES(stock_deducted),
+                   notes = VALUES(notes), recorded_by = VALUES(recorded_by), recorded_at = VALUES(recorded_at)",
+                "iiiiiidisis",
+                [$bookingId, $iid, $rented, $returned, $damaged, $missing, $fee, $newDeducted, $note !== '' ? $note : null, $adminId, $now]
+            );
+            if ($delta !== 0) {
+                db_exec($conn, "UPDATE inventory_items SET total_quantity = GREATEST(0, CAST(total_quantity AS SIGNED) - ?) WHERE id = ?", "ii", [$delta, $iid]);
+            }
+        }
+
+        $logNote = $issues
+            ? 'Return check: ' . implode('; ', $issues) . ($totalFee > 0 ? ' — damage fee ' . peso($totalFee) : '')
+            : 'Return check: all items returned in good condition';
+        add_booking_log($conn, $bookingId, 'return_check', mb_substr($logNote, 0, 255), $adminId);
+        mysqli_commit($conn);
+    } catch (Throwable $ex) {
+        mysqli_rollback($conn);
+        error_log('save_booking_returns failed: ' . $ex->getMessage());
+        return 'Could not save the return check. Please try again.';
+    }
+
+    return null;
 }
 
 /**
@@ -349,56 +703,83 @@ function review_payment_proof(mysqli $conn, int $bookingId, int $proofId, string
         return 'Tell the customer why the proof is not accepted (they see the reason).';
     }
 
+    $now = date('Y-m-d H:i:s');
+    $method = '';
+    $proofAmount = 0.0;
+
     mysqli_begin_transaction($conn);
-    // Lock the booking so two admins can't record the same money twice.
-    $booking = db_one($conn, "SELECT id, status, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
-    $proof = db_one($conn, "SELECT * FROM payment_proofs WHERE id = ? AND booking_id = ? FOR UPDATE", "ii", [$proofId, $bookingId]);
-    if (!$booking || !$proof) {
+    try {
+        // Lock the booking so two admins can't record the same money twice.
+        $booking = db_one($conn, "SELECT id, status, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+        $proof = db_one($conn, "SELECT * FROM payment_proofs WHERE id = ? AND booking_id = ? FOR UPDATE", "ii", [$proofId, $bookingId]);
+        if (!$booking || !$proof) {
+            mysqli_rollback($conn);
+            return 'That proof of payment was not found.';
+        }
+        if ($proof['status'] !== 'pending') {
+            mysqli_rollback($conn);
+            return 'That proof of payment was already reviewed.';
+        }
+        $method = PAYMENT_METHODS[$proof['method']] ?? $proof['method'];
+        $proofAmount = (float) $proof['amount'];
+
+        if ($decision === 'reject') {
+            db_exec(
+                $conn,
+                "UPDATE payment_proofs SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+                "sisi",
+                [$note, $adminId, $now, $proofId]
+            );
+            add_booking_log($conn, $bookingId, 'proof_rejected', 'Proof of payment (' . peso($proofAmount) . ", $method) not accepted — $note", $adminId);
+            mysqli_commit($conn);
+        } else {
+            $balance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
+            if ($booking['status'] === 'cancelled') {
+                mysqli_rollback($conn);
+                return "Cancelled bookings can't take payments. Reject the proof instead.";
+            }
+            $amount = round($amount, 2);
+            if ($amount <= 0 || $amount > $balance + 0.001) {
+                mysqli_rollback($conn);
+                return 'Enter an amount between ' . peso(0.01) . ' and the balance of ' . peso($balance) . '.';
+            }
+            $paymentId = db_exec(
+                $conn,
+                "INSERT INTO payments (booking_id, amount, method, reference_no, notes, paid_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "idssssi",
+                [$bookingId, $amount, $proof['method'], $proof['reference_no'], "From the customer's proof of payment" . ($note !== '' ? " — $note" : ''), $proof['paid_on'] . ' ' . date('H:i:s'), $adminId]
+            );
+            db_exec(
+                $conn,
+                "UPDATE payment_proofs SET status = 'accepted', review_note = ?, payment_id = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+                "siisi",
+                [$note !== '' ? $note : null, $paymentId, $adminId, $now, $proofId]
+            );
+            add_booking_log($conn, $bookingId, 'payment', 'Payment of ' . number_format($amount, 2) . " received ($method) — proof of payment checked", $adminId);
+            mysqli_commit($conn);
+        }
+    } catch (Throwable $ex) {
         mysqli_rollback($conn);
-        return 'That proof of payment was not found.';
+        error_log('review_payment_proof failed: ' . $ex->getMessage());
+        return 'Could not save the proof review. Please try again.';
     }
-    if ($proof['status'] !== 'pending') {
-        mysqli_rollback($conn);
-        return 'That proof of payment was already reviewed.';
-    }
-    $method = PAYMENT_METHODS[$proof['method']] ?? $proof['method'];
 
     if ($decision === 'reject') {
-        db_exec(
+        notify_booking_customer(
             $conn,
-            "UPDATE payment_proofs SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
-            "sii",
-            [$note, $adminId, $proofId]
+            $bookingId,
+            'Proof of payment not accepted',
+            'Your proof of payment for ' . peso($proofAmount) . " ($method) was not accepted. Reason: $note"
         );
-        add_booking_log($conn, $bookingId, 'proof_rejected', 'Proof of payment (' . peso($proof['amount']) . ", $method) not accepted — $note", $adminId);
-        mysqli_commit($conn);
-        return null;
+    } else {
+        $newBalance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
+        notify_booking_customer(
+            $conn,
+            $bookingId,
+            'Payment proof accepted',
+            'Your ' . $method . ' payment of ' . peso($amount) . ' has been verified and recorded. Remaining balance: ' . peso($newBalance) . '.'
+        );
     }
-
-    $balance = max(0, (float) $booking['total_amount'] - booking_amount_paid($conn, $bookingId));
-    if ($booking['status'] === 'cancelled') {
-        mysqli_rollback($conn);
-        return "Cancelled bookings can't take payments. Reject the proof instead.";
-    }
-    $amount = round($amount, 2);
-    if ($amount <= 0 || $amount > $balance + 0.001) {
-        mysqli_rollback($conn);
-        return 'Enter an amount between ' . peso(0.01) . ' and the balance of ' . peso($balance) . '.';
-    }
-    $paymentId = db_exec(
-        $conn,
-        "INSERT INTO payments (booking_id, amount, method, reference_no, notes, paid_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        "idssssi",
-        [$bookingId, $amount, $proof['method'], $proof['reference_no'], "From the customer's proof of payment" . ($note !== '' ? " — $note" : ''), $proof['paid_on'] . ' ' . date('H:i:s'), $adminId]
-    );
-    db_exec(
-        $conn,
-        "UPDATE payment_proofs SET status = 'accepted', review_note = ?, payment_id = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
-        "siii",
-        [$note !== '' ? $note : null, $paymentId, $adminId, $proofId]
-    );
-    add_booking_log($conn, $bookingId, 'payment', 'Payment of ' . number_format($amount, 2) . " received ($method) — proof of payment checked", $adminId);
-    mysqli_commit($conn);
     return null;
 }
 
@@ -422,7 +803,7 @@ function get_appointment_slots(mysqli $conn, string $date): array
     return $slots;
 }
 
-function appointment_date_error(mysqli $conn, ?string $date): ?string
+function appointment_date_error(mysqli $conn, ?string $date, bool $includeReason = false): ?string
 {
     if (!$date) {
         return 'Please choose a valid date.';
@@ -437,7 +818,106 @@ function appointment_date_error(mysqli $conn, ?string $date): ?string
         return 'We\'re closed for appointments on Sundays.';
     }
     if ($reason = get_blocked_reason($conn, $date)) {
-        return 'We\'re closed on ' . fmt_date($date) . ' (' . $reason . ').';
+        return 'We\'re closed on ' . fmt_date($date) . ($includeReason ? ' (' . $reason . ').' : '.');
     }
     return null;
+}
+
+// --------------------------------------------------------------------------
+// Event packages (reusable booking presets)
+// --------------------------------------------------------------------------
+
+/** Whether migration 006 (packages tables) has been applied to this database. */
+function event_packages_ready(mysqli $conn): bool
+{
+    try {
+        $n = (int) db_value(
+            $conn,
+            "SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('packages', 'package_items', 'package_services')"
+        );
+        return $n === 3;
+    } catch (Throwable $ex) {
+        return false;
+    }
+}
+
+/**
+ * Load event packages with their items, services and live estimated total.
+ * Returns [] cleanly when the packages tables haven't been migrated yet.
+ */
+function get_event_packages(mysqli $conn, bool $activeOnly = true): array
+{
+    try {
+        $rows = db_all(
+            $conn,
+            "SELECT * FROM packages" . ($activeOnly ? " WHERE is_active = 1" : "") . " ORDER BY sort_order, name, id"
+        );
+        if (!$rows) {
+            return [];
+        }
+        $packages = [];
+        foreach ($rows as $r) {
+            $id = (int) $r['id'];
+            $r['id'] = $id;
+            $r['guest_count'] = (int) $r['guest_count'];
+            $r['sort_order'] = (int) $r['sort_order'];
+            $r['is_active'] = (int) $r['is_active'];
+            $r['items'] = [];
+            $r['services'] = [];
+            $r['items_total'] = 0.0;
+            $r['services_total'] = 0.0;
+            $r['delivery_fee'] = 0.0;
+            $r['estimated_total'] = 0.0;
+            $packages[$id] = $r;
+        }
+
+        $itemSql = "SELECT pi.package_id, pi.item_id, pi.quantity, i.name, i.unit, i.price, i.is_active, i.total_quantity
+                    FROM package_items pi
+                    JOIN inventory_items i ON i.id = pi.item_id"
+            . ($activeOnly ? " WHERE i.is_active = 1" : "")
+            . " ORDER BY i.category_id, i.name";
+        foreach (db_all($conn, $itemSql) as $row) {
+            $pid = (int) $row['package_id'];
+            if (!isset($packages[$pid])) {
+                continue;
+            }
+            $row['item_id'] = (int) $row['item_id'];
+            $row['quantity'] = (int) $row['quantity'];
+            $row['price'] = (float) $row['price'];
+            $row['is_active'] = (int) $row['is_active'];
+            $packages[$pid]['items'][] = $row;
+            $packages[$pid]['items_total'] += $row['quantity'] * $row['price'];
+        }
+
+        $svcSql = "SELECT ps.package_id, ps.service_id, s.name, s.price, s.is_active
+                   FROM package_services ps
+                   JOIN services s ON s.id = ps.service_id"
+            . ($activeOnly ? " WHERE s.is_active = 1" : "")
+            . " ORDER BY s.name";
+        foreach (db_all($conn, $svcSql) as $row) {
+            $pid = (int) $row['package_id'];
+            if (!isset($packages[$pid])) {
+                continue;
+            }
+            $row['service_id'] = (int) $row['service_id'];
+            $row['price'] = (float) $row['price'];
+            $row['is_active'] = (int) $row['is_active'];
+            $packages[$pid]['services'][] = $row;
+            $packages[$pid]['services_total'] += $row['price'];
+        }
+
+        foreach ($packages as $pid => &$pkg) {
+            $pkg['delivery_fee'] = $pkg['items'] ? (float) DELIVERY_FEE : 0.0;
+            $pkg['estimated_total'] = $pkg['items_total'] + $pkg['services_total'] + $pkg['delivery_fee'];
+            if ($activeOnly && !$pkg['items'] && !$pkg['services']) {
+                unset($packages[$pid]);
+            }
+        }
+        unset($pkg);
+
+        return $packages;
+    } catch (Throwable $ex) {
+        return [];
+    }
 }

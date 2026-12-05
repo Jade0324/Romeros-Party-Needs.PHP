@@ -12,7 +12,7 @@ header('Cache-Control: no-store');
 session_write_close();
 
 $date = clean_date($_GET['date'] ?? '');
-$error = appointment_date_error($conn, $date);
+$error = appointment_date_error($conn, $date, is_admin());
 
 $slots = [];
 if ($error === null) {

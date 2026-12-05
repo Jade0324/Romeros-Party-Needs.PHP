@@ -43,7 +43,7 @@ foreach (get_service_availability($conn, $date, $excludeId) as $id => $row) {
 }
 
 // Keeping the booking's current date is always allowed when editing.
-$dateError = $date === $keepDate ? null : event_date_error($conn, $date, $excludeId);
+$dateError = $date === $keepDate ? null : event_date_error($conn, $date, $excludeId, is_admin());
 
 echo json_encode([
     'ok' => $dateError === null,

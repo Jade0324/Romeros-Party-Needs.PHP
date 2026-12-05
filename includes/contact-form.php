@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['contact_submit'])) {
     require_csrf();
     $formSubmitted = true;
 
-    // Basic sanitization — trim whitespace, strip stray HTML tags.
+    // Basic sanitization — trim whitespace (output is always escaped via e()).
     $name = post_str('name');
     $email = post_str('email');
     $phone = post_str('phone');
@@ -18,10 +18,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['contact_submit'])) {
     $message = post_str('message');
     $eventDate = $eventDateRaw !== '' ? clean_date($eventDateRaw) : null;
 
-    // Event date is required (team decision, PR #2) so every inquiry can be
-    // checked against the calendar.
-    if ($name === '' || $email === '' || $eventDateRaw === '' || $message === '') {
+    if (honeypot_tripped()) {
+        // Silently discard automated bot submissions without polluting inquiries.
+        $formSuccess = true;
+        $_POST = [];
+    } elseif ($name === '' || $email === '' || $eventDateRaw === '' || $message === '') {
+        // Event date is required (team decision, PR #2) so every inquiry can be
+        // checked against the calendar.
         $formError = "Please fill in your name, email, event date, and message.";
+    } elseif (mb_strlen($name) > 100 || mb_strlen($email) > 150 || mb_strlen($phone) > 30 || mb_strlen($message) > 5000) {
+        $formError = "One of your fields is too long. Please shorten it and try again.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $formError = "That email address doesn't look valid.";
     } elseif (!$eventDate) {

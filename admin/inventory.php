@@ -3,22 +3,6 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/booking-functions.php';
 require_admin();
 
-/** The most of this item held by bookings on any single upcoming date. */
-function max_future_reserved(mysqli $conn, int $itemId): int
-{
-    return (int) db_value(
-        $conn,
-        "SELECT COALESCE(MAX(t.reserved), 0) FROM (
-            SELECT SUM(bi.quantity) AS reserved
-            FROM booking_items bi JOIN bookings b ON b.id = bi.booking_id
-            WHERE bi.item_id = ? AND b.status IN ('pending','confirmed') AND b.event_date >= ?
-            GROUP BY b.event_date
-         ) t",
-        "is",
-        [$itemId, today()]
-    );
-}
-
 $categories = db_all($conn, "SELECT * FROM categories ORDER BY sort_order");
 $categoryIds = array_map('intval', array_column($categories, 'id'));
 $formErrors = [];
@@ -40,42 +24,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($categoryId, $categoryIds, true)) $formErrors[] = 'Choose a category.';
         if ($price < 0) $formErrors[] = 'Price must be zero or more.';
         if ($qty < 0) $formErrors[] = 'Quantity must be zero or more.';
-        if ($itemId && $qty >= 0 && $qty < ($held = max_future_reserved($conn, $itemId))) {
-            $formErrors[] = "Upcoming bookings already hold $held of this item on one date, so the total can't go below $held.";
-        }
-        $current = $itemId ? db_one($conn, "SELECT image FROM inventory_items WHERE id = ?", "i", [$itemId]) : null;
+        $current = $itemId ? db_one($conn, "SELECT id, image FROM inventory_items WHERE id = ?", "i", [$itemId]) : null;
+        if ($itemId && !$current) $formErrors[] = 'That item no longer exists.';
 
         $upload = save_uploaded_image('photo');
         if (isset($upload['error'])) $formErrors[] = $upload['error'];
 
         if (!$formErrors) {
-            // Keep the current photo unless a new one was uploaded or "Remove photo" was ticked.
-            $image = $current['image'] ?? null;
-            if ($upload['path']) {
-                delete_uploaded_image($image);
-                $image = $upload['path'];
-            } elseif (!empty($_POST['remove_photo'])) {
-                delete_uploaded_image($image);
-                $image = null;
+            mysqli_begin_transaction($conn);
+            try {
+                if ($itemId) {
+                    // Lock the item row so concurrent bookings can't slip under the new total.
+                    $locked = db_one($conn, "SELECT id, image FROM inventory_items WHERE id = ? FOR UPDATE", "i", [$itemId]);
+                    if (!$locked) {
+                        $formErrors[] = 'That item no longer exists.';
+                    } elseif ($qty < ($held = max_future_reserved($conn, $itemId))) {
+                        $formErrors[] = "Upcoming bookings already hold $held of this item on one date, so the total can't go below $held.";
+                    }
+                    $current = $locked;
+                }
+
+                if ($formErrors) {
+                    mysqli_rollback($conn);
+                    if ($upload['path'] ?? null) {
+                        delete_uploaded_image($upload['path']);
+                    }
+                } else {
+                    // Keep the current photo unless a new one was uploaded or "Remove photo" was ticked.
+                    $image = $current['image'] ?? null;
+                    $oldImageToDelete = null;
+                    if ($upload['path']) {
+                        $oldImageToDelete = $image;
+                        $image = $upload['path'];
+                    } elseif (!empty($_POST['remove_photo'])) {
+                        $oldImageToDelete = $image;
+                        $image = null;
+                    }
+                    if ($itemId) {
+                        db_exec(
+                            $conn,
+                            "UPDATE inventory_items SET name = ?, category_id = ?, description = ?, unit = ?, price = ?, total_quantity = ?, image = ? WHERE id = ?",
+                            "sissdisi",
+                            [$name, $categoryId, $description ?: null, $unit, $price, $qty, $image, $itemId]
+                        );
+                        mysqli_commit($conn);
+                        delete_uploaded_image($oldImageToDelete);
+                        flash('success', "$name updated.");
+                    } else {
+                        db_exec(
+                            $conn,
+                            "INSERT INTO inventory_items (name, category_id, description, unit, price, total_quantity, image) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            "sissdis",
+                            [$name, $categoryId, $description ?: null, $unit, $price, $qty, $image]
+                        );
+                        mysqli_commit($conn);
+                        flash('success', "$name added to inventory.");
+                    }
+                    redirect('admin/inventory.php');
+                }
+            } catch (Throwable $ex) {
+                mysqli_rollback($conn);
+                if ($upload['path'] ?? null) {
+                    delete_uploaded_image($upload['path']);
+                }
+                error_log('Inventory save failed: ' . $ex->getMessage());
+                $formErrors[] = 'Could not save the item. Please try again.';
             }
-            if ($itemId) {
-                db_exec(
-                    $conn,
-                    "UPDATE inventory_items SET name = ?, category_id = ?, description = ?, unit = ?, price = ?, total_quantity = ?, image = ? WHERE id = ?",
-                    "sissdisi",
-                    [$name, $categoryId, $description ?: null, $unit, $price, $qty, $image, $itemId]
-                );
-                flash('success', "$name updated.");
-            } else {
-                db_exec(
-                    $conn,
-                    "INSERT INTO inventory_items (name, category_id, description, unit, price, total_quantity, image) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    "sissdis",
-                    [$name, $categoryId, $description ?: null, $unit, $price, $qty, $image]
-                );
-                flash('success', "$name added to inventory.");
-            }
-            redirect('admin/inventory.php');
         } elseif ($upload['path'] ?? null) {
             delete_uploaded_image($upload['path']); // failed save: don't keep the new photo
         }
@@ -123,7 +137,7 @@ require __DIR__ . '/../includes/admin-nav.php';
 
 <section class="container admin-page">
   <div class="admin-head">
-    <h1 class="admin-title">Inventory <a class="small admin-title-link" href="categories.php">Manage categories &rarr;</a></h1>
+    <h1 class="admin-title">Inventory <a class="small admin-title-link" href="categories.php">Manage categories &rarr;</a> <a class="small admin-title-link" href="packages.php">Event packages &rarr;</a></h1>
     <form method="GET" class="filter-bar">
       <label>Availability on <input type="date" name="date" value="<?php echo e($viewDate); ?>" onchange="this.form.submit()" /></label>
     </form>
@@ -146,7 +160,7 @@ require __DIR__ . '/../includes/admin-nav.php';
               <td class="num"><?php echo (int) $it['total_quantity']; ?></td>
               <td class="num"><?php echo $it['reserved']; ?></td>
               <td class="num"><strong class="<?php echo $it['available'] == 0 ? 'text-danger' : ''; ?>"><?php echo $it['available']; ?></strong>
-                <div class="stock-bar"><span style="width: <?php echo $it['total_quantity'] ? round($it['reserved'] / $it['total_quantity'] * 100) : 0; ?>%"></span></div>
+                <div class="stock-bar"><span style="width: <?php echo $it['total_quantity'] ? min(100, round($it['reserved'] / $it['total_quantity'] * 100)) : 0; ?>%"></span></div>
               </td>
               <td class="row-actions">
                 <a href="?edit=<?php echo (int) $it['id']; ?>&date=<?php echo e($viewDate); ?>">Edit</a>

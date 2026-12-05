@@ -14,10 +14,15 @@ $(function () {
   var $date = $("#event_date");
   var $cal = $("#bookingCalendar");
   var $status = $("#dateStatus");
-  var calMonth = ($date.val() || new Date().toISOString().slice(0, 10)).slice(0, 7);
-  var thisMonth = new Date().toISOString().slice(0, 7);
+  var todayStr = (window.RPN && RPN.today) || new Date().toISOString().slice(0, 10);
+  var calMonth = ($date.val() || todayStr).slice(0, 7);
+  var thisMonth = todayStr.slice(0, 7);
   var dateOk = false;
   var exclude = $form.data("exclude") || ""; // set when editing a booking
+  var calSeq = 0;
+  var availSeq = 0;
+  var $submitBtn = $("#submitBooking");
+  var submitLabel = $submitBtn.text();
 
   // ---- 1. Calendar --------------------------------------------------------
   function shiftMonth(month, delta) {
@@ -35,31 +40,38 @@ $(function () {
   };
 
   function renderCalendar(month) {
-    $.getJSON(api + "calendar.php", { month: month }, function (data) {
-      calMonth = month;
-      $cal.find(".cal-label").text(data.label);
-      $cal.find('.cal-nav[data-dir="-1"]').prop("disabled", month <= thisMonth);
+    var seq = ++calSeq;
+    $.getJSON(api + "calendar.php", { month: month })
+      .done(function (data) {
+        if (seq !== calSeq) return;
+        calMonth = month;
+        $cal.find(".cal-label").text(data.label);
+        $cal.find('.cal-nav[data-dir="-1"]').prop("disabled", month <= thisMonth);
 
-      var $grid = $cal.find(".cal-grid").empty();
-      $.each(["S", "M", "T", "W", "T", "F", "S"], function (_, d) {
-        $grid.append($('<span class="cal-wd">').text(d));
-      });
-      for (var i = 0; i < data.first_weekday; i++) {
-        $grid.append('<span class="cal-day is-pad"></span>');
-      }
-      $.each(data.days, function (date, state) {
-        var $day = $('<button type="button" class="cal-day">')
-          .addClass("is-" + state)
-          .text(parseInt(date.slice(8), 10))
-          .attr({ "data-date": date, title: stateLabels[state] });
-        var isOwnDate = exclude && date === $form.data("keep-date");
-        if (!isOwnDate && (state === "unavailable" || state === "full" || state === "blocked")) {
-          $day.prop("disabled", true);
+        var $grid = $cal.find(".cal-grid").empty();
+        $.each(["S", "M", "T", "W", "T", "F", "S"], function (_, d) {
+          $grid.append($('<span class="cal-wd">').text(d));
+        });
+        for (var i = 0; i < data.first_weekday; i++) {
+          $grid.append('<span class="cal-day is-pad"></span>');
         }
-        if (date === $date.val()) $day.addClass("is-selected");
-        $grid.append($day);
+        $.each(data.days, function (date, state) {
+          var $day = $('<button type="button" class="cal-day">')
+            .addClass("is-" + state)
+            .text(parseInt(date.slice(8), 10))
+            .attr({ "data-date": date, title: stateLabels[state] });
+          var isOwnDate = exclude && date === $form.data("keep-date");
+          if (!isOwnDate && (state === "unavailable" || state === "full" || state === "blocked")) {
+            $day.prop("disabled", true);
+          }
+          if (date === $date.val()) $day.addClass("is-selected");
+          $grid.append($day);
+        });
+      })
+      .fail(function () {
+        if (seq !== calSeq) return;
+        $cal.find(".cal-label").text("Calendar unavailable");
       });
-    });
   }
 
   $cal.on("click", ".cal-nav", function () {
@@ -77,10 +89,12 @@ $(function () {
     if (!date) return;
     if (date.slice(0, 7) !== calMonth) renderCalendar(date.slice(0, 7));
 
+    var seq = ++availSeq;
     $status.removeClass("is-ok is-error").text("Checking availability…");
 
     $.getJSON(api + "availability.php", { date: date, exclude: exclude })
       .done(function (data) {
+        if (seq !== availSeq) return;
         dateOk = data.ok;
         if (data.ok) {
           var left = data.max_bookings - data.bookings_on_date;
@@ -109,7 +123,7 @@ $(function () {
         });
 
         // Services: disable any whose team is fully booked that day.
-        $(".service-option").each(function () {
+        $(".service-option[data-service-id]").each(function () {
           var $opt = $(this);
           var info = data.services[$opt.data("service-id")] || { remaining: 0, capacity: 0 };
           var $box = $opt.find("input");
@@ -123,6 +137,8 @@ $(function () {
         updateSummary();
       })
       .fail(function () {
+        if (seq !== availSeq) return;
+        dateOk = false;
         $status.addClass("is-error").text("Couldn't check availability. Is the server running?");
       });
   }
@@ -149,16 +165,18 @@ $(function () {
     if (e.type === "change") clamp($(this));
     updateSummary();
   });
-  $form.on("change", ".service-option input", updateSummary);
+  $form.on("change", ".service-option[data-service-id] input", updateSummary);
 
   function updateSummary() {
     var $lines = $("#summaryLines").empty();
     var itemsTotal = 0;
+    var hasItems = false;
     var servicesTotal = 0;
 
     $(".qty-input").each(function () {
       var qty = parseInt($(this).val(), 10) || 0;
       if (qty > 0) {
+        hasItems = true;
         var subtotal = qty * parseFloat($(this).data("price"));
         itemsTotal += subtotal;
         $lines.append(
@@ -169,7 +187,7 @@ $(function () {
         );
       }
     });
-    $(".service-option input:checked").each(function () {
+    $(".service-option[data-service-id] input:checked").each(function () {
       var price = parseFloat($(this).data("price"));
       servicesTotal += price;
       $lines.append($("<li>").append($("<span>").text($(this).data("name")), $("<span>").text(formatMoney(price))));
@@ -179,20 +197,114 @@ $(function () {
       $lines.append('<li class="summary-empty">Nothing added yet.</li>');
     }
 
-    var delivery = itemsTotal > 0 ? RPN.deliveryFee : 0;
+    var delivery = hasItems ? RPN.deliveryFee : 0;
     var total = itemsTotal + servicesTotal + delivery;
     $("#summaryDelivery").text(formatMoney(delivery));
     $("#summaryTotal").text(formatMoney(total));
     $("#summaryDown").text(formatMoney(total * RPN.downPaymentRate));
   }
 
-  // Friendly hint: how many chairs/tables the guest count usually needs.
+  // Friendly hint: how many chairs/tables the guest count usually needs,
+  // plus a one-click helper to pre-fill available chairs and round tables.
+  var $suggestBtn = $("#suggestFromGuests");
   $("#guest_count").on("input", function () {
     var guests = parseInt($(this).val(), 10) || 0;
     $("#guestHint").text(
       guests > 0 ? "Tip: " + guests + " guests usually need " + guests + " chairs and " + Math.ceil(guests / 10) + " round tables." : ""
     );
+    $suggestBtn.prop("hidden", !(guests > 0 && guests <= 2000));
   }).trigger("input");
+
+  $suggestBtn.on("click", function () {
+    var guests = parseInt($("#guest_count").val(), 10) || 0;
+    if (guests < 1) return;
+    var tablesNeeded = Math.ceil(guests / 10);
+    var $chair = $(".qty-input").filter(function () {
+      return /monobloc|chair/i.test($(this).data("name") || "") && !/kiddie/i.test($(this).data("name") || "");
+    }).first();
+    var $table = $(".qty-input").filter(function () {
+      return /round table/i.test($(this).data("name") || "");
+    }).first();
+
+    [$chair, $table].forEach(function ($el, idx) {
+      if (!$el.length) return;
+      $el.val(idx === 0 ? guests : tablesNeeded);
+      clamp($el);
+      var $row = $el.closest(".item-row").addClass("was-reduced");
+      setTimeout(function () { $row.removeClass("was-reduced"); }, 1800);
+    });
+    updateSummary();
+  });
+
+  // ---- Quick-start event packages -----------------------------------------
+  $form.on("click", ".apply-package-btn", function () {
+    var raw = $(this).attr("data-package");
+    if (!raw) return;
+    var pkg;
+    try {
+      pkg = JSON.parse(raw);
+    } catch (err) {
+      return;
+    }
+
+    if (pkg.event_type) {
+      $("#event_type").val(pkg.event_type);
+    }
+    if (pkg.guest_count > 0) {
+      $("#guest_count").val(pkg.guest_count).trigger("input");
+    }
+
+    var notes = [];
+    $(".qty-input").val(0);
+    var wantedItems = pkg.items || {};
+    $.each(wantedItems, function (itemId, qty) {
+      var $row = $('.item-row[data-item-id="' + itemId + '"]');
+      var $input = $row.find(".qty-input");
+      if (!$input.length) return;
+      var max = parseInt($input.attr("max"), 10);
+      var applied = parseInt(qty, 10) || 0;
+      if (!isNaN(max) && applied > max) {
+        notes.push($input.data("name") + " capped at " + max + " available");
+        applied = max;
+      }
+      $input.val(applied);
+      if (applied > 0) {
+        $row.addClass("was-reduced");
+        setTimeout(function () { $row.removeClass("was-reduced"); }, 1800);
+      }
+    });
+
+    var wantedServices = pkg.services || [];
+    $(".service-option[data-service-id]").each(function () {
+      var $opt = $(this);
+      var sid = parseInt($opt.data("service-id"), 10);
+      if (isNaN(sid)) return;
+      var $box = $opt.find("input");
+      if (!$box.length) return;
+      var want = $.inArray(sid, wantedServices) !== -1;
+      if (want && $box.prop("disabled")) {
+        notes.push($box.data("name") + " is fully booked on this date");
+        $box.prop("checked", false);
+      } else {
+        $box.prop("checked", want);
+      }
+    });
+
+    updateSummary();
+
+    var msg = 'Applied "' + pkg.name + '".';
+    if (notes.length) {
+      msg += " Adjusted for availability: " + notes.join("; ") + ".";
+    } else if (!$date.val()) {
+      msg += " Pick an event date below to verify live stock.";
+    }
+    $("#packageStatus").text(msg);
+  });
+
+  // Restore submit button text if returning via browser Back button.
+  $(window).on("pageshow", function () {
+    $submitBtn.prop("disabled", false).text(submitLabel);
+  });
 
   // ---- Client-side checks before submitting -------------------------------
   $form.on("submit", function (e) {
@@ -208,7 +320,7 @@ $(function () {
     else if (!(setup < start && start < end)) problems.push("Setup must be before the event starts, and the event must end after it starts.");
 
     var hasItems = $(".qty-input").filter(function () { return parseInt($(this).val(), 10) > 0; }).length > 0;
-    if (!hasItems && !$(".service-option input:checked").length) problems.push("Add at least one rental item or service.");
+    if (!hasItems && !$(".service-option[data-service-id] input:checked").length) problems.push("Add at least one rental item or service.");
 
     $form.find(".form-errors.js-errors").remove();
     if (problems.length) {

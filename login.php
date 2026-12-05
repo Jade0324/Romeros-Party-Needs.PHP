@@ -49,6 +49,8 @@ require_once 'includes/header.php';
   </form>
 
   <p class="form-note">
+    <a href="forgot-password.php">Forgot your password?</a>
+    &middot;
     Don't have an account? <a href="signup.php<?php echo $next ? '?next=' . urlencode($next) : ''; ?>">Sign up</a>.
   </p>
 </section>

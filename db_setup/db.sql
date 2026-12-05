@@ -15,6 +15,7 @@ CREATE DATABASE IF NOT EXISTS romeros_party_db
 USE romeros_party_db;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS booking_returns;
 DROP TABLE IF EXISTS payment_proofs;
 DROP TABLE IF EXISTS booking_logs;
 DROP TABLE IF EXISTS payments;
@@ -23,27 +24,55 @@ DROP TABLE IF EXISTS booking_services;
 DROP TABLE IF EXISTS booking_items;
 DROP TABLE IF EXISTS bookings;
 DROP TABLE IF EXISTS blocked_dates;
+DROP TABLE IF EXISTS package_services;
+DROP TABLE IF EXISTS package_items;
+DROP TABLE IF EXISTS packages;
 DROP TABLE IF EXISTS services;
 DROP TABLE IF EXISTS inventory_items;
 DROP TABLE IF EXISTS categories;
 DROP TABLE IF EXISTS inquiries;
+DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS login_attempts;
+DROP TABLE IF EXISTS settings;
 DROP TABLE IF EXISTS users;
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- --------------------------------------------------------------------------
+-- Admin-editable business settings (contact details, GCash/bank instructions,
+-- fees, capacity). Missing keys fall back to includes/config.php defaults.
+-- --------------------------------------------------------------------------
+CREATE TABLE settings (
+  setting_key   VARCHAR(60)  NOT NULL PRIMARY KEY,
+  setting_value TEXT         NOT NULL,
+  updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
 
 -- --------------------------------------------------------------------------
 -- Accounts. role = 'admin' unlocks the /admin pages.
 -- --------------------------------------------------------------------------
 CREATE TABLE users (
-  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  full_name   VARCHAR(100) NOT NULL,
-  email       VARCHAR(150) NOT NULL UNIQUE,
-  phone       VARCHAR(30)  NULL,
-  password    VARCHAR(255) NOT NULL,              -- password_hash() output
-  role        ENUM('customer','admin') NOT NULL DEFAULT 'customer',
-  is_active   TINYINT(1) NOT NULL DEFAULT 1,      -- 0 = deactivated, can't log in
-  last_login_at DATETIME NULL,
-  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  full_name       VARCHAR(100) NOT NULL,
+  email           VARCHAR(150) NOT NULL UNIQUE,
+  phone           VARCHAR(30)  NULL,
+  password        VARCHAR(255) NOT NULL,              -- password_hash() output
+  role            ENUM('customer','admin') NOT NULL DEFAULT 'customer',
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,      -- 0 = deactivated, can't log in
+  session_version INT UNSIGNED NOT NULL DEFAULT 1,    -- bumped on password change/reset
+  last_login_at   DATETIME NULL,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Self-service password reset tokens (only SHA-256 hash stored; 1-hour expiry).
+CREATE TABLE password_resets (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id    INT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  used_at    DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_reset_user (user_id, expires_at),
+  CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Failed logins, used to slow down password guessing (see login-form.php).
@@ -102,6 +131,41 @@ CREATE TABLE services (
 ) ENGINE=InnoDB;
 
 -- --------------------------------------------------------------------------
+-- Reusable event packages (quick-start presets on the booking page).
+-- Prices are computed live from current catalog prices, not duplicated here.
+-- --------------------------------------------------------------------------
+CREATE TABLE packages (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name        VARCHAR(100) NOT NULL,
+  slug        VARCHAR(120) NOT NULL UNIQUE,
+  event_type  VARCHAR(60)  NULL,
+  guest_count INT UNSIGNED NOT NULL DEFAULT 50,
+  description VARCHAR(255) NULL,
+  sort_order  INT NOT NULL DEFAULT 0,
+  is_active   TINYINT(1) NOT NULL DEFAULT 1,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE package_items (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  package_id INT UNSIGNED NOT NULL,
+  item_id    INT UNSIGNED NOT NULL,
+  quantity   INT UNSIGNED NOT NULL,
+  UNIQUE KEY uk_pkg_item (package_id, item_id),
+  CONSTRAINT fk_pi_package FOREIGN KEY (package_id) REFERENCES packages(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pi_item    FOREIGN KEY (item_id)    REFERENCES inventory_items(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE package_services (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  package_id INT UNSIGNED NOT NULL,
+  service_id INT UNSIGNED NOT NULL,
+  UNIQUE KEY uk_pkg_service (package_id, service_id),
+  CONSTRAINT fk_ps_package FOREIGN KEY (package_id) REFERENCES packages(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ps_service FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- --------------------------------------------------------------------------
 -- Dates the business closes to new bookings/appointments (holidays,
 -- family events, crew already stretched, etc.)
 -- --------------------------------------------------------------------------
@@ -150,6 +214,7 @@ CREATE TABLE booking_items (
   quantity    INT UNSIGNED NOT NULL,
   unit_price  DECIMAL(10,2) NOT NULL,
   subtotal    DECIMAL(10,2) NOT NULL,
+  UNIQUE KEY uk_bi_booking_item (booking_id, item_id),
   CONSTRAINT fk_bi_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
   CONSTRAINT fk_bi_item    FOREIGN KEY (item_id)    REFERENCES inventory_items(id)
 ) ENGINE=InnoDB;
@@ -159,6 +224,7 @@ CREATE TABLE booking_services (
   booking_id  INT UNSIGNED NOT NULL,
   service_id  INT UNSIGNED NOT NULL,
   price       DECIMAL(10,2) NOT NULL,
+  UNIQUE KEY uk_bs_booking_service (booking_id, service_id),
   CONSTRAINT fk_bs_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
   CONSTRAINT fk_bs_service FOREIGN KEY (service_id) REFERENCES services(id)
 ) ENGINE=InnoDB;
@@ -172,9 +238,33 @@ CREATE TABLE payments (
   notes        VARCHAR(255) NULL,
   paid_at      DATETIME NOT NULL,
   recorded_by  INT UNSIGNED NULL,
+  voided_at    DATETIME NULL,
+  voided_by    INT UNSIGNED NULL,
+  void_reason  VARCHAR(255) NULL,
   INDEX idx_pay_date (paid_at),
   CONSTRAINT fk_pay_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
-  CONSTRAINT fk_pay_user    FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
+  CONSTRAINT fk_pay_user    FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_pay_voider  FOREIGN KEY (voided_by)   REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Post-event equipment return & damage/missing log (one row per rented item).
+CREATE TABLE booking_returns (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  booking_id     INT UNSIGNED NOT NULL,
+  item_id        INT UNSIGNED NOT NULL,
+  rented_qty     INT UNSIGNED NOT NULL,
+  returned_qty   INT UNSIGNED NOT NULL,
+  damaged_qty    INT UNSIGNED NOT NULL DEFAULT 0,
+  missing_qty    INT UNSIGNED NOT NULL DEFAULT 0,
+  damage_fee     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  stock_deducted INT UNSIGNED NOT NULL DEFAULT 0,
+  notes          VARCHAR(255) NULL,
+  recorded_by    INT UNSIGNED NULL,
+  recorded_at    DATETIME NOT NULL,
+  UNIQUE KEY uk_return_booking_item (booking_id, item_id),
+  CONSTRAINT fk_ret_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ret_item    FOREIGN KEY (item_id)    REFERENCES inventory_items(id),
+  CONSTRAINT fk_ret_user    FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- Payment screenshots customers send (GCash / bank transfer). An admin checks
@@ -293,6 +383,21 @@ INSERT INTO services (id, name, description, price, daily_capacity, image) VALUE
 (2, 'Wedding coordination',      'Full-day coordination so you can be a guest at your own wedding.',            25000.00, 1, 'assets/img/sf-org.jpg'),
 (3, 'Party organizer',           'Planning and on-site coordination for birthdays, debuts and anniversaries.',  12000.00, 2, 'assets/img/sf-host.jpg'),
 (4, 'On-the-day coordinator',    'One coordinator to run the timeline on the day itself.',                      8000.00,  2, 'assets/img/sf-org.jpg');
+
+INSERT INTO packages (id, name, slug, event_type, guest_count, description, sort_order, is_active) VALUES
+(1, 'Birthday Essentials', 'birthday-essentials', 'Birthday', 50,  'Tables, chairs, linens, buffet setup and a party tent for 50 guests.', 1, 1),
+(2, 'Debut Celebration',   'debut-celebration',   'Debut',    100, 'Tiffany seating, signage, buffet tables, host and organizer for 100 guests.', 2, 1),
+(3, 'Garden Wedding',      'garden-wedding',      'Wedding',  120, 'Full Tiffany reception seating under the grand tent with wedding coordination.', 3, 1);
+
+INSERT INTO package_items (package_id, item_id, quantity) VALUES
+(1, 1, 50),  (1, 3, 5),  (1, 16, 5),  (1, 8, 1),  (1, 14, 1), (1, 15, 3),
+(2, 2, 100), (2, 3, 10), (2, 16, 10), (2, 10, 1), (2, 11, 1), (2, 14, 2),
+(3, 2, 120), (3, 3, 12), (3, 16, 12), (3, 9, 1),  (3, 10, 1), (3, 12, 1), (3, 14, 2);
+
+INSERT INTO package_services (package_id, service_id) VALUES
+(1, 1),
+(2, 1), (2, 3),
+(3, 1), (3, 2);
 
 INSERT INTO blocked_dates (blocked_date, reason, created_by) VALUES
 (DATE_ADD(CURDATE(), INTERVAL 15 DAY), 'Family event — not accepting bookings', 1);

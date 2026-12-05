@@ -751,6 +751,202 @@ test('login locked after ' . LOGIN_MAX_ATTEMPTS . ' wrong passwords (even with t
 db_exec($conn, "DELETE FROM login_attempts");
 
 // ==========================================================================
+section('Hardening, voids, returns, settings & password reset (v1.4, Gemini)');
+
+$mailLogPath = __DIR__ . '/../' . MAIL_LOG_FILE;
+$mailLogExisted = is_file($mailLogPath);
+$mailLogBefore = $mailLogExisted ? (string) file_get_contents($mailLogPath) : null;
+
+// 1. Blocked date internal reason is hidden from guests, visible to admins.
+$gAvail = json_decode($g->get("api/availability.php?date=$D15")->body, true);
+test('API availability: guest sees "closed", not internal block reason',
+    !($gAvail['ok'] ?? true) && str_contains((string) ($gAvail['error'] ?? ''), '(closed)') && !str_contains((string) ($gAvail['error'] ?? ''), 'Family event'));
+$aAvail = json_decode($admin->get("api/availability.php?date=$D15")->body, true);
+test('API availability: admin sees internal block reason',
+    !($aAvail['ok'] ?? true) && str_contains((string) ($aAvail['error'] ?? ''), 'Family event'));
+$gSlots = json_decode($g->get("api/slots.php?date=$D15")->body, true);
+test('API slots: guest does not see internal block reason',
+    !($gSlots['ok'] ?? true) && !str_contains((string) ($gSlots['error'] ?? ''), 'Family event'));
+
+// 2. Services -> Book date handoff (?date=YYYY-MM-DD).
+$juan->get("book.php?date=$D30");
+test('book.php?date= pre-fills the event date', $juan->status === 200 && $juan->has('value="' . $D30 . '"') && !$juan->phpErrors());
+
+// 3. Array POST values don't crash login / post_str(), and honeypot drops bot spam.
+$mal = new Browser($base);
+$mal->post('login.php', ['login_submit' => 1, 'email' => ['bad@example.com'], 'password' => ['abc']]);
+test('malformed array POST on login does not crash with 500 or PHP errors', $mal->status === 200 && !$mal->phpErrors());
+$g->post('contact.php', ['contact_submit' => 1, 'name' => 'Bot', 'email' => 'bot@example.com', 'eventDate' => $D30, 'message' => 'Spam bot payload', 'company_website' => 'https://spam.invalid']);
+test('contact honeypot silently ignores bot submission', (int) q("SELECT COUNT(*) FROM inquiries WHERE inquiry = 'Spam bot payload'") === 0);
+
+// 4. Booking edit preserves locked-in prices & hidden items, refuses total < paid,
+//    and refuses moving event date earlier than a linked appointment.
+$juan->post('book.php', $form + ['event_date' => day(50), 'items' => [1 => 10, 10 => 1]]);
+preg_match('/ref=(RPN-[A-Z0-9]+)/', $juan->location, $m14);
+$v14Ref = $m14[1] ?? '';
+$v14Id = (int) q("SELECT id FROM bookings WHERE reference = ?", "s", [$v14Ref]);
+$origPrice10 = (float) q("SELECT price FROM inventory_items WHERE id = 10");
+// Admin raises item 10 price and hides it; customer edits booking notes only.
+db_exec($conn, "UPDATE inventory_items SET price = 9999.00, is_active = 0 WHERE id = 10");
+$juan->get("book.php?edit=$v14Ref");
+test('edit form still shows an item that was hidden after booking', $juan->status === 200 && $juan->has('name="items[10]"'));
+$juan->post("book.php?edit=$v14Ref", $form + ['event_date' => day(50), 'venue_address' => 'Updated Hall', 'items' => [1 => 10, 10 => 1]]);
+$keptPrice10 = (float) q("SELECT unit_price FROM booking_items WHERE booking_id = ? AND item_id = 10", "i", [$v14Id]);
+test('edit preserves hidden item and its locked-in booking price', abs($keptPrice10 - $origPrice10) < 0.01);
+db_exec($conn, "UPDATE inventory_items SET price = ?, is_active = 1 WHERE id = 10", "d", [$origPrice10]);
+
+// Schedule an appointment on day(48), then try moving the booking earlier to day(45).
+$apptBefore = first_non_sunday(47);
+$juan->post('appointment.php', ['purpose' => 'Ocular / venue inspection', 'appointment_date' => $apptBefore, 'appointment_time' => '09:00', 'booking_id' => $v14Id]);
+$juan->post("book.php?edit=$v14Ref", $form + ['event_date' => day(45), 'items' => [1 => 10, 10 => 1]]);
+test('customer edit refuses moving event earlier than a linked appointment', $juan->has('scheduled appointment after'));
+$admin->post("admin/booking.php?id=$v14Id", ['action' => 'schedule', 'event_date' => day(45), 'setup_time' => '08:00', 'event_start' => '12:00', 'event_end' => '17:00', 'venue_address' => 'Hall', 'guest_count' => 25])->follow();
+test('admin reschedule refuses moving event earlier than a linked appointment', $admin->has('scheduled appointment'));
+
+// Confirm + record a payment, then try shrinking total below paid via admin edit.
+$admin->post("admin/booking.php?id=$v14Id", ['action' => 'status', 'to' => 'confirmed']);
+$admin->post("admin/booking.php?id=$v14Id", ['action' => 'payment', 'amount' => 1500, 'method' => 'cash', 'paid_at' => date('Y-m-d')]);
+$v14PayId = (int) q("SELECT MAX(id) FROM payments WHERE booking_id = ?", "i", [$v14Id]);
+$admin->post("book.php?edit=$v14Ref", $form + ['event_date' => day(50), 'items' => [1 => 2]]);
+test('admin edit refuses reducing total below amount already paid', $admin->has('cannot be less than the amount already paid'));
+
+// 5. Payment voiding (audit-safe) & report exclusion.
+$admin->post("admin/booking.php?id=$v14Id", ['action' => 'void_payment', 'payment_id' => $v14PayId, 'void_reason' => ''])->follow();
+test('voiding a payment requires a reason', q("SELECT voided_at FROM payments WHERE id = ?", "i", [$v14PayId]) === null);
+$collectedBeforeVoid = (float) q("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE voided_at IS NULL AND YEAR(paid_at) = ?", "i", [$year]);
+$admin->post("admin/booking.php?id=$v14Id", ['action' => 'void_payment', 'payment_id' => $v14PayId, 'void_reason' => 'Typo in cash entry'])->follow();
+test('voiding a payment marks voided_at, reduces paid balance, and logs timeline',
+    q("SELECT voided_at FROM payments WHERE id = ?", "i", [$v14PayId]) !== null
+    && booking_amount_paid($conn, $v14Id) === 0.0
+    && (int) q("SELECT COUNT(*) FROM booking_logs WHERE booking_id = ? AND action = 'payment_voided'", "i", [$v14Id]) === 1
+    && $admin->has('Voided'));
+$admin->get("admin/reports.php?year=$year");
+test('reports exclude voided payments from Collected total', $admin->has('>' . peso($collectedBeforeVoid - 1500) . '<'));
+
+// 6. Bookings proofs queue filter (?view=proofs) & completed day plan load list.
+$admin->get('admin/bookings.php?view=proofs');
+test('bookings ?view=proofs shows bookings with waiting payment proofs', $admin->status === 200 && !$admin->phpErrors() && $admin->has('Proofs to check'));
+$completedDay = (string) q("SELECT event_date FROM bookings WHERE id = 3");
+$admin->get("admin/calendar.php?day=$completedDay");
+test('calendar day plan shows truck load list for completed past days', $admin->status === 200 && $admin->has('Monobloc chair') && !$admin->has('Nothing to load.'));
+
+// 7. Post-event equipment return & damage check (on completed booking #3: 50 Monobloc chairs, 6 Rect tables, etc.).
+$ownedMonoBefore = (int) q("SELECT total_quantity FROM inventory_items WHERE id = 1");
+$admin->post('admin/booking.php?id=3', [
+    'action' => 'save_returns',
+    'ret' => [
+        1  => ['returned' => 45, 'damaged' => 2, 'missing' => 1, 'fee' => 150, 'note' => 'Bad sum'],
+        4  => ['returned' => 6,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+        16 => ['returned' => 6,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+        14 => ['returned' => 1,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+    ],
+])->follow();
+test('return check rejects counts that do not add up to rented qty', $admin->has('must equal rented'));
+$admin->post('admin/booking.php?id=3', [
+    'action' => 'save_returns',
+    'ret' => [
+        1  => ['returned' => 47, 'damaged' => 2, 'missing' => 1, 'fee' => 150, 'note' => '2 cracked, 1 lost', 'deduct' => 1],
+        4  => ['returned' => 6,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+        16 => ['returned' => 6,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+        14 => ['returned' => 1,  'damaged' => 0, 'missing' => 0, 'fee' => 0],
+    ],
+])->follow();
+test('return check saves damage/missing log and deducts lost units from inventory',
+    (int) q("SELECT missing_qty FROM booking_returns WHERE booking_id = 3 AND item_id = 1") === 1
+    && (float) q("SELECT damage_fee FROM booking_returns WHERE booking_id = 3 AND item_id = 1") === 150.0
+    && (int) q("SELECT total_quantity FROM inventory_items WHERE id = 1") === $ownedMonoBefore - 3);
+
+// 8. Admin -> Settings persists to DB and updates public pages immediately.
+$admin->get('admin/settings.php');
+test('admin settings page loads cleanly', $admin->status === 200 && !$admin->phpErrors() && $admin->has('Contact &amp; payment details'));
+$admin->post('admin/settings.php', [
+    'business_phone' => '0917 888 9999',
+    'business_email' => 'hello@romerospartyneeds.com',
+    'business_address' => 'Lipa City, Batangas',
+    'business_facebook' => 'https://www.facebook.com/romerospartyneeds',
+    'payment_details' => 'GCash 0917 888 9999',
+    'delivery_fee' => '1000.00',
+    'down_payment_pct' => '30',
+    'max_bookings_per_day' => '4',
+    'min_lead_days' => '3',
+    'cancel_cutoff_days' => '3',
+]);
+$g->get('index.php');
+test('saved business contacts immediately appear in the public footer', $g->has('0917 888 9999') && $g->has('class="footer-contact"'));
+$admin->post('admin/settings.php', [
+    'business_phone' => '', 'business_email' => '', 'business_address' => '', 'business_facebook' => '', 'payment_details' => '',
+    'delivery_fee' => '1000.00', 'down_payment_pct' => '30', 'max_bookings_per_day' => '4', 'min_lead_days' => '3', 'cancel_cutoff_days' => '3',
+]);
+
+// 9. Self-service password reset + session_version invalidation.
+$mariaSession = new Browser($base);
+$mariaSession->login('maria@example.com', 'reset99');
+$mariaSession->get('account.php');
+test('setup: Maria has an active session before password reset', $mariaSession->status === 200);
+
+$fp = new Browser($base);
+$fp->post('forgot-password.php', ['email' => 'maria@example.com']);
+test('forgot password shows neutral confirmation and writes reset link to dev mail log',
+    $fp->status === 200 && $fp->has('reset link has been sent') && is_file($mailLogPath));
+$logNow = is_file($mailLogPath) ? (string) file_get_contents($mailLogPath) : '';
+preg_match_all('/reset-password\.php\?token=([a-f0-9]{64})/', $logNow, $tokMatches);
+$resetTok = end($tokMatches[1]) ?: '';
+test('reset token extracted from mail log is 64 hex chars', strlen($resetTok) === 64);
+
+$fp->get('reset-password.php?token=' . $resetTok);
+test('valid reset link opens the new-password form', $fp->status === 200 && $fp->has('id="resetForm"'));
+$fp->post('reset-password.php', ['token' => $resetTok, 'new_password' => 'brandnew99', 'confirm_password' => 'brandnew99']);
+test('resetting password redirects to login', $fp->status === 302 && str_contains($fp->location, 'login.php'));
+$fp->get('reset-password.php?token=' . $resetTok);
+test('used reset token cannot be reused', $fp->has('invalid or has expired'));
+$mariaSession->get('account.php');
+test('password reset immediately signs out old active sessions', $mariaSession->status === 302 && str_contains($mariaSession->location, 'login.php'));
+$mariaNew = new Browser($base);
+$mariaNew->login('maria@example.com', 'brandnew99');
+test('new password works on login', str_contains($mariaNew->location, 'account.php'));
+
+// 10. Event packages: admin CRUD, live totals, booking quick-start & ?package= prefill.
+$admin->get('admin/packages.php');
+test('admin packages page loads demo packages cleanly',
+    $admin->status === 200 && !$admin->phpErrors() && $admin->has('Birthday Essentials') && $admin->has('Garden Wedding'));
+$admin->post('admin/packages.php', [
+    'action' => 'save', 'id' => 0, 'name' => 'Intimate Reunion', 'event_type' => 'Reunion',
+    'guest_count' => 30, 'sort_order' => 4, 'description' => 'Cozy 30-guest family gathering.',
+    'items' => [1 => 30, 3 => 3], 'services' => [1],
+]);
+$newPkgId = (int) q("SELECT id FROM packages WHERE slug = 'intimate-reunion'");
+test('admin creates an event package with items and services',
+    $newPkgId > 0
+    && (int) q("SELECT COUNT(*) FROM package_items WHERE package_id = ?", "i", [$newPkgId]) === 2
+    && (int) q("SELECT COUNT(*) FROM package_services WHERE package_id = ?", "i", [$newPkgId]) === 1);
+$juan->get('book.php');
+test('book.php shows Quick-start packages including the new package',
+    $juan->status === 200 && !$juan->phpErrors() && $juan->has('id="packagesPanel"') && $juan->has('Intimate Reunion'));
+$juan->get('book.php?package=intimate-reunion');
+test('book.php?package= pre-fills event type, guest count, items and services',
+    $juan->status === 200 && $juan->has('Started with &quot;Intimate Reunion&quot;')
+    && $juan->has('<option selected>Reunion</option>') && $juan->has('value="30"'));
+$admin->post('admin/packages.php', ['action' => 'toggle', 'id' => $newPkgId]);
+$juan->get('book.php');
+test('hiding a package removes it from the customer booking page',
+    (int) q("SELECT is_active FROM packages WHERE id = ?", "i", [$newPkgId]) === 0 && !$juan->has('Intimate Reunion'));
+$admin->post('admin/packages.php', ['action' => 'delete', 'id' => $newPkgId]);
+test('deleting a package removes it and cascades child rows',
+    (int) q("SELECT COUNT(*) FROM packages WHERE id = ?", "i", [$newPkgId]) === 0
+    && (int) q("SELECT COUNT(*) FROM package_items WHERE package_id = ?", "i", [$newPkgId]) === 0);
+
+// 11. System check green with all 20 tables & 5 indexes.
+$admin->get('admin/system.php');
+test('system check: 20 of 20 tables and 0 problems', $admin->has('20 of 20 tables present') && $admin->has('5 of 5 performance indexes') && $admin->has('>0 problems<'));
+
+// Restore local dev mail.log to its pre-test state.
+if ($mailLogExisted) {
+    file_put_contents($mailLogPath, $mailLogBefore);
+} else {
+    @unlink($mailLogPath);
+}
+
+// ==========================================================================
 $restored = restore_database($conn, $backupFile);
 @unlink($png);
 @unlink($fake);

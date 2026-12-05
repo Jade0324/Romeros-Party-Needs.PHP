@@ -4,6 +4,38 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.4 — Hardening, operations, settings & design pass (Dec 3, 2026)
+
+Branch: `romerojohndavidbranch` · Shared release developed alongside Claude (`AGENTS.md`).
+
+### Logic, hardening & new features (Gemini)
+
+#### 1. Hardening & data-integrity fixes (Tier 1)
+* **Payment proof edge cases (`admin/booking.php`, `booking.php`, `includes/booking-functions.php`):** Added `formnovalidate` on the admin proof *Reject* button so proofs can still be rejected when balance is ₱0; made customer `withdraw_proof` atomic inside a transaction with `FOR UPDATE` + `AND status = 'pending'` so it can never delete a just-accepted proof; wrapped `proof` upload count checks and `review_payment_proof()` in transactions with `try/catch` rollback; escaped `proof_badge()`.
+* **Booking edit integrity (`book.php`, `admin/booking.php`):** Editing now preserves locked-in prices (`unit_price` / `price`) and hidden (`is_active = 0`) items/services already on the booking, re-verifies live status inside the transaction (`FOR UPDATE`), locks selected catalog rows first (`lock_booking_resources()`) to prevent InnoDB empty-range gap-lock deadlocks, blocks reducing `total_amount` below `amount_paid`, and blocks rescheduling earlier than linked scheduled appointments.
+* **Timezone & financial accuracy (`includes/db.php`, `admin/index.php`, `admin/calendar.php`, `admin/appointments.php`, `admin/inventory.php`, `admin/services.php`):** Syncs MySQL session timezone (`SET time_zone = '+08:00'`) with PHP's `Asia/Manila`; wraps manual payments, inventory/service capacity edits, and appointment reopens in transactions; includes unpaid `completed` bookings in Dashboard *Outstanding balance*; includes `completed` bookings in the Calendar day-plan truck load list; updates existing block reasons via `ON DUPLICATE KEY UPDATE`.
+* **Input, privacy & session hardening (`includes/functions.php`, `includes/login-form.php`, `includes/signup-form.php`, `includes/contact-form.php`, `logout.php`, `api/availability.php`, `api/slots.php`):** `post_str()` / `post_raw()` / `old()` safely handle array `$_POST` payloads without PHP 8 warnings/TypeErrors and preserve `<` text without `strip_tags()`; hides internal `blocked_dates.reason` from non-admins in availability/slots APIs; expires session cookie on logout; adds hidden honeypot (`honeypot_field()`) on public contact, signup and forgot-password forms; bumps `users.session_version` on password changes/resets to invalidate old sessions immediately.
+
+#### 2. New business features (Tier 2)
+* **Audit-safe payment voiding / refunds (`admin/booking.php`, `includes/booking-functions.php`):** Admins can void a recorded payment with a required reason (`payments.voided_at`, `voided_by`, `void_reason`). Voided payments stay visible as struck-through audit records on the admin page and timeline, while excluded from balances, Dashboard totals, customer totals and Reports/CSV exports.
+* **Post-event equipment return & condition check (`admin/booking.php`, `booking_returns`):** On/after the event date (for confirmed or completed bookings with rentals), admins can log returned, damaged and missing counts, optional damage/loss fees, and optionally deduct lost/broken units from `inventory_items.total_quantity` (guarded against `max_future_reserved()`).
+* **Admin → Settings (`admin/settings.php`, `settings` table):** Manage `BUSINESS_PHONE`, `BUSINESS_EMAIL`, `BUSINESS_ADDRESS`, `BUSINESS_FACEBOOK`, `PAYMENT_DETAILS`, `DELIVERY_FEE`, `DOWN_PAYMENT_RATE`, `MAX_BOOKINGS_PER_DAY`, `MIN_LEAD_DAYS`, and `CANCEL_CUTOFF_DAYS` from the browser without editing `includes/config.php` (`business_contacts()` remains the single source for templates).
+* **Self-service password reset & dev mailer (`forgot-password.php`, `reset-password.php`, `includes/mailer.php`, `password_resets`):** One-time SHA-256-hashed 60-minute reset tokens with neutral anti-enumeration UX, per-account rate limiting, and non-blocking booking/payment email notifications. When `$mail_enabled` is false locally, outgoing emails log to `private-uploads/mail.log` (git-ignored and `.htaccess`-blocked) for testing.
+* **Event Packages (`admin/packages.php`, `book.php`, `assets/js/booking.js`, `packages` / `package_items` / `package_services`):** Reusable quick-start presets managed from `Admin → Inventory → Event packages` (keeping the 12-tab admin bar unchanged). Customers can apply a package in one click on `book.php` (or via `?package=<slug>`), automatically filling event type, guest count, rentals (clamped to live availability) and available services, with estimated totals computed live from current catalog rates.
+
+#### 3. Logic, JS & admin ergonomics (Tier 3)
+* **Services → Book date handoff (`assets/js/services.js`, `book.php`):** *"Book this date →"* passes `?date=YYYY-MM-DD` and pre-selects it on the booking form.
+* **JS race & UX fixes (`assets/js/booking.js`, `services.js`, `appointment.js`, `includes/footer.php`):** Request sequence counters ignore out-of-order AJAX responses; `RPN.today` avoids UTC month drift; delivery preview matches backend for ₱0 items; submit label restores on browser Back; `.fail()` error handling added everywhere; one-click *"Fill suggested chairs & tables"* helper on `book.php`.
+* **Admin efficiency (`admin/bookings.php`, `admin/appointments.php`, `admin/inquiries.php`, `admin/customers.php`, `admin/users.php`, `admin/calendar.php`):** Added *"Proofs to check"* (`?view=proofs`) filter pill, preserved `view` in the bookings filter form, added *Print day plan* button on Calendar, and rolled out 50-per-page pagination across Appointments, Inquiries, Customers and Accounts.
+
+#### 4. Database & verification
+* Migration `db_setup/migrations/005_v14_operations_and_settings.sql` adds `settings`, `booking_returns`, `password_resets`, `users.session_version`, `payments.voided_*`, and composite unique keys on `booking_items` / `booking_services`.
+* Migration `db_setup/migrations/006_event_packages.sql` adds `packages`, `package_items`, and `package_services` (with 3 demo presets seeded in `db.sql` / `db-live.sql`: *Birthday Essentials*, *Debut Celebration*, *Garden Wedding*).
+* `db.sql`, `db-live.sql`, `clear-demo-data.sql` and `admin/system.php` updated (20 tables, 5 performance indexes).
+* Added automated test section *"Hardening, voids, returns, settings & password reset (v1.4, Gemini)"* in `tests/run-tests.php` (**207** checks total with GD; 35 new v1.4 checks).
+
+---
+
 ## v1.3 — Design merge finished + customers send payment screenshots (Dec 3, 2026)
 
 Branch: `romerojohndavidbranch` (main left as it is) · Tests: **170 of 170 passing** (172 with PHP's GD extension on; 36 new) · No new PHP warnings.

@@ -307,10 +307,36 @@ Index `idx_booking_date_status (event_date, status)` makes availability checks f
 | method | ENUM('cash','gcash','bank_transfer') | | |
 | reference_no | VARCHAR(100) | *NULL* | GCash/bank reference |
 | notes | VARCHAR(255) | *NULL* | e.g. "Down payment" |
-| paid_at | DATETIME | required | |
-| recorded_by | INT UNSIGNED | FK → users.id, SET NULL | Admin who recorded it |
+| `paid_at` | DATETIME | required | |
+| `recorded_by` | INT UNSIGNED | FK → users.id, SET NULL | Admin who recorded it |
+| `voided_at` / `voided_by` / `void_reason` | DATETIME / INT UNSIGNED / VARCHAR(255) | *NULL* | Set when an admin voids/refunds a payment (audit-safe; excluded from totals) |
 
-Payment status is derived (not stored): **unpaid** (0), **partial** (< total), **paid** (≥ total).
+Payment status is derived (not stored) from non-voided payments: **unpaid** (0), **partial** (< total), **paid** (≥ total).
+
+### `booking_returns`: post-event equipment return & damage log (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| id | INT UNSIGNED | PK | |
+| booking_id / item_id | INT UNSIGNED | UK `(booking_id, item_id)` | Rented item being checked |
+| rented_qty / returned_qty / damaged_qty / missing_qty | INT UNSIGNED | `returned + damaged + missing = rented` | Quantities accounted for after pickup |
+| damage_fee | DECIMAL(10,2) | ≥ 0 | Optional fee recorded for damaged/missing units |
+| stock_deducted | INT UNSIGNED | default 0 | Lost/broken units deducted from `inventory_items.total_quantity` |
+| notes / recorded_by / recorded_at | VARCHAR / INT / DATETIME | | Inspection notes and who recorded them |
+
+### `settings`: admin-editable business settings (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| setting_key | VARCHAR(60) | PK | Key (e.g. `business_phone`, `payment_details`, `delivery_fee`) |
+| setting_value | TEXT | required | Saved override (defaults live in `includes/config.php`) |
+| updated_at | TIMESTAMP | auto | |
+
+### `password_resets`: one-time self-service reset tokens (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| id | INT UNSIGNED | PK | |
+| user_id | INT UNSIGNED | FK → users.id, CASCADE | Account requesting a reset |
+| token_hash | CHAR(64) | UK | SHA-256 hash of the emailed token (raw token is never stored) |
+| expires_at / used_at | DATETIME | 60-min lifetime | Single-use expiry and consumption timestamp |
 
 Index `idx_pay_date (paid_at)` keeps the dashboard's "collected this month" and the Reports page fast.
 
@@ -388,6 +414,42 @@ Index `idx_inq_status (status, created_at)` serves the "new inquiries" counts an
 | ip_address | VARCHAR(45) | indexed | IPv4 or IPv6 |
 | attempted_at | DATETIME | | After 5 failures in 15 min (per email or IP), logins are refused; cleared on success; rows older than a day are deleted |
 
+### `settings`: admin-editable business settings (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| setting_key | VARCHAR(60) | PK | Key name (`business_phone`, `delivery_fee`, etc.) |
+| setting_value | TEXT | required | Stored string value; parsed on boot by `load_app_settings()` with fallback to `includes/config.php` |
+| updated_at | TIMESTAMP | auto | Last updated |
+
+### `password_resets`: self-service reset tokens (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| id | INT UNSIGNED | PK | |
+| user_id | INT UNSIGNED | FK → users.id, CASCADE | Account requesting reset |
+| token_hash | CHAR(64) | UK | SHA-256 hash of the emailed one-time reset token |
+| expires_at | DATETIME | | Valid for `RESET_TOKEN_MINUTES` (60 min) |
+| used_at | DATETIME | *NULL* | Set once consumed so links cannot be reused |
+| created_at | TIMESTAMP | auto | |
+
+### `booking_returns`: post-event equipment condition check (v1.4)
+| Column | Type | Rules | Description |
+|---|---|---|---|
+| id | INT UNSIGNED | PK | |
+| booking_id | INT UNSIGNED | FK → bookings.id, CASCADE | Confirmed/completed booking |
+| item_id | INT UNSIGNED | FK → inventory_items.id | Rented item (unique with `booking_id`) |
+| rented_qty / returned_qty / damaged_qty / missing_qty | INT UNSIGNED | sum must equal `rented_qty` | Returned, damaged and missing counts |
+| damage_fee | DECIMAL(10,2) | default 0.00 | Optional fee note for damaged/lost items |
+| stock_deducted | INT UNSIGNED | default 0 | Units deducted from `inventory_items.total_quantity` |
+| notes | VARCHAR(255) | *NULL* | Inspection remarks |
+| recorded_by / recorded_at | INT / DATETIME | FK → users.id, SET NULL | Who recorded the check and when |
+
+### `packages`, `package_items`, `package_services`: reusable event presets (v1.4)
+| Table | Columns | Description |
+|---|---|---|
+| `packages` | `id`, `name`, `slug` (UK), `event_type`, `guest_count`, `description`, `sort_order`, `is_active`, `created_at` | Quick-start event presets shown on `book.php` and managed in `admin/packages.php` |
+| `package_items` | `id`, `package_id` (FK CASCADE), `item_id` (FK CASCADE), `quantity`, UK(`package_id`, `item_id`) | Included rental items and quantities (estimated price calculated from live catalog rates) |
+| `package_services` | `id`, `package_id` (FK CASCADE), `service_id` (FK CASCADE), UK(`package_id`, `service_id`) | Included host/organizer services |
+
 ## 7. Status flows
 
 ```mermaid
@@ -435,7 +497,7 @@ Payment proofs: `pending → accepted` (creates the payment) `| rejected` (with 
 | `index.php`, `about.php` | public | Home, About |
 | `services.php` | public | Catalog with prices; "check availability for a date" |
 | `contact.php` | public | Inquiry form |
-| `signup.php`, `login.php`, `logout.php` | public | Accounts |
+| `signup.php`, `login.php`, `logout.php`, `forgot-password.php`, `reset-password.php` | public | Accounts and self-service password reset |
 | `book.php` | customer/admin | New booking; `?edit=REF` edits an existing one |
 | `booking.php?ref=REF` | owner/admin | Booking details, cancel, print slip, send / remove a payment screenshot |
 | `proof.php?id=` | owner/admin | Shows one payment screenshot (404 for anyone else; not cached) |
@@ -448,10 +510,11 @@ Payment proofs: `pending → accepted` (creates the payment) `| rejected` (with 
 | `admin/index.php` | admin | Dashboard |
 | `admin/bookings.php`, `admin/booking.php?id=` | admin | Bookings list (50 per page, `?export=csv` downloads the filtered list) and full management, incl. accepting / rejecting payment screenshots |
 | `admin/calendar.php?day=` | admin | Month calendar, day plan, truck load list, blocked dates |
-| `admin/inventory.php`, `admin/categories.php`, `admin/services.php` | admin | Catalog and stock management |
+| `admin/inventory.php`, `admin/categories.php`, `admin/packages.php`, `admin/services.php` | admin | Catalog, event packages and stock management |
 | `admin/appointments.php`, `admin/inquiries.php`, `admin/customers.php` | admin | Lists and status updates |
 | `admin/reports.php?year=` | admin | Yearly report: booked value vs. collected by month, top items, services, event types; `&export=monthly` / `&export=payments` download CSVs |
 | `admin/users.php` | admin | Account and role management |
+| `admin/settings.php` | admin | Business contact info, GCash/bank payment details, and booking rules |
 | `admin/system.php` | admin | Deployment / health check |
 
 ## 10. Security measures

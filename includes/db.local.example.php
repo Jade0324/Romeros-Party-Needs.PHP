@@ -18,3 +18,9 @@ $db_port = 3306;
 // $db_name = "if0_12345678_romeros";
 // $db_port = 3306;
 // $app_env = "production";   // hide PHP errors from visitors
+
+// ---- Optional: outgoing emails on a live server -----------------------------
+// When false (default), emails are written to private-uploads/mail.log in
+// development so you can test password resets and alerts locally.
+// $mail_enabled = true;
+// $mail_from = "bookings@your-domain.com";

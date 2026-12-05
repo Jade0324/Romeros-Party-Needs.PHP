@@ -10,11 +10,11 @@ $in30 = date('Y-m-d', strtotime('+30 days'));
 $stats = [
     'pending' => (int) db_value($conn, "SELECT COUNT(*) FROM bookings WHERE status = 'pending'"),
     'upcoming' => (int) db_value($conn, "SELECT COUNT(*) FROM bookings WHERE status IN ('pending','confirmed') AND event_date BETWEEN ? AND ?", "ss", [$today, $in30]),
-    'collected' => (float) db_value($conn, "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE paid_at >= ? AND paid_at < ?", "ss", [date('Y-m-01'), date('Y-m-01', strtotime('first day of next month'))]),
+    'collected' => (float) db_value($conn, "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE paid_at >= ? AND paid_at < ?" . payments_active_sql($conn), "ss", [date('Y-m-01'), date('Y-m-01', strtotime('first day of next month'))]),
     'outstanding' => (float) db_value(
         $conn,
-        "SELECT COALESCE(SUM(b.total_amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id), 0)), 0)
-         FROM bookings b WHERE b.status IN ('pending','confirmed')"
+        "SELECT COALESCE(SUM(GREATEST(0, b.total_amount - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id" . payments_active_sql($conn, 'p') . "), 0))), 0)
+         FROM bookings b WHERE b.status IN ('pending','confirmed','completed')"
     ),
     'inquiries' => (int) db_value($conn, "SELECT COUNT(*) FROM inquiries WHERE status = 'new'"),
     'proofs' => (int) db_value($conn, "SELECT COUNT(*) FROM payment_proofs WHERE status = 'pending'"),
@@ -149,6 +149,7 @@ require __DIR__ . '/../includes/admin-nav.php';
               </li>
             <?php endforeach; ?>
           </ul>
+          <a class="small" href="bookings.php?view=proofs">All bookings with proofs &rarr;</a>
         </div>
       <?php endif; ?>
 

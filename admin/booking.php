@@ -14,44 +14,70 @@ $back = "admin/booking.php?id=$id";
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
-    $action = $_POST['action'] ?? '';
+    $action = post_str('action');
 
     // ---- Status changes -------------------------------------------------
     if ($action === 'status') {
-        $to = $_POST['to'] ?? '';
+        $to = post_str('to');
         $note = post_str('note');
-        $from = $booking['status'];
         $allowed = [
             'confirmed' => ['pending'],
             'completed' => ['confirmed'],
             'cancelled' => ['pending', 'confirmed'],
             'pending'   => ['cancelled'], // "restore"
         ];
+        $labels = ['confirmed' => 'Confirmed', 'completed' => 'Marked as completed', 'cancelled' => 'Cancelled', 'pending' => 'Restored to pending'];
+        $changed = false;
 
-        if (!isset($allowed[$to]) || !in_array($from, $allowed[$to], true)) {
-            flash('error', "Can't change a $from booking to $to.");
-        } elseif ($to === 'completed' && $booking['event_date'] > today()) {
-            flash('error', "You can only mark it completed on or after the event date.");
-        } else {
-            mysqli_begin_transaction($conn);
-            $errors = [];
-            if ($to === 'pending') {
-                // Restoring puts its items back on hold, so make sure they're still free.
-                db_all($conn, "SELECT id FROM bookings WHERE event_date = ? FOR UPDATE", "s", [$booking['event_date']]);
-                $errors = booking_fit_errors($conn, $booking, $booking['event_date']);
-            }
-            if ($errors) {
+        mysqli_begin_transaction($conn);
+        try {
+            $live = db_one($conn, "SELECT status, event_date FROM bookings WHERE id = ? FOR UPDATE", "i", [$id]);
+            $from = $live['status'] ?? $booking['status'];
+            $liveDate = $live['event_date'] ?? $booking['event_date'];
+
+            if (!isset($allowed[$to]) || !in_array($from, $allowed[$to], true)) {
                 mysqli_rollback($conn);
-                flash('error', 'Cannot restore: ' . implode(' ', $errors));
+                flash('error', "Can't change a $from booking to $to.");
+            } elseif ($to === 'completed' && $liveDate > today()) {
+                mysqli_rollback($conn);
+                flash('error', "You can only mark it completed on or after the event date.");
             } else {
-                db_exec($conn, "UPDATE bookings SET status = ? WHERE id = ?", "si", [$to, $id]);
-                if ($to === 'cancelled') {
-                    db_exec($conn, "UPDATE appointments SET status = 'cancelled' WHERE booking_id = ? AND status = 'scheduled'", "i", [$id]);
+                $errors = [];
+                if ($to === 'pending') {
+                    // Restoring puts its items back on hold, so lock catalog + date first.
+                    lock_booking_resources($conn, array_column($booking['items'], 'item_id'), array_column($booking['services'], 'service_id'));
+                    db_all($conn, "SELECT id FROM bookings WHERE event_date = ? FOR UPDATE", "s", [$liveDate]);
+                    $errors = booking_fit_errors($conn, $booking, $liveDate);
                 }
-                $labels = ['confirmed' => 'Confirmed', 'completed' => 'Marked as completed', 'cancelled' => 'Cancelled', 'pending' => 'Restored to pending'];
-                add_booking_log($conn, $id, $to, $labels[$to] . ' by admin' . ($note ? " — $note" : ''), $adminId);
-                mysqli_commit($conn);
-                flash('success', "Booking {$booking['reference']}: {$labels[$to]}.");
+                if ($errors) {
+                    mysqli_rollback($conn);
+                    flash('error', 'Cannot restore: ' . implode(' ', $errors));
+                } else {
+                    db_exec($conn, "UPDATE bookings SET status = ? WHERE id = ?", "si", [$to, $id]);
+                    if ($to === 'cancelled') {
+                        db_exec($conn, "UPDATE appointments SET status = 'cancelled' WHERE booking_id = ? AND status = 'scheduled'", "i", [$id]);
+                    }
+                    add_booking_log($conn, $id, $to, $labels[$to] . ' by admin' . ($note ? " — $note" : ''), $adminId);
+                    mysqli_commit($conn);
+                    $changed = true;
+                    flash('success', "Booking {$booking['reference']}: {$labels[$to]}.");
+                }
+            }
+        } catch (Throwable $ex) {
+            mysqli_rollback($conn);
+            error_log('Admin status change failed: ' . $ex->getMessage());
+            flash('error', 'Could not update the booking status. Please try again.');
+        }
+
+        if ($changed) {
+            $emailMap = [
+                'confirmed' => ['Booking confirmed', 'Your booking has been confirmed! Please settle the down payment to secure your setup.' . ($note ? "\n\nNote from our team: $note" : '')],
+                'cancelled' => ['Booking cancelled', 'Your booking has been cancelled and its reserved items were released.' . ($note ? "\n\nNote from our team: $note" : '')],
+                'completed' => ['Thank you for celebrating with us', 'Your booking has been marked as completed. Thank you for choosing ' . BUSINESS_NAME . '!'],
+                'pending'   => ['Booking restored', 'Your booking has been restored to pending status.'],
+            ];
+            if (isset($emailMap[$to])) {
+                notify_booking_customer($conn, $id, $emailMap[$to][0], $emailMap[$to][1]);
             }
         }
         redirect($back);
@@ -60,27 +86,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ---- Record a payment -----------------------------------------------
     if ($action === 'payment') {
         $amount = round((float) ($_POST['amount'] ?? 0), 2);
-        $method = $_POST['method'] ?? '';
-        $refNo = post_str('reference_no');
+        $method = post_str('method');
+        $refNo = mb_substr(post_str('reference_no'), 0, 100);
         $paidOn = clean_date(post_str('paid_at')) ?: today();
-        $pnote = post_str('payment_note');
+        $pnote = mb_substr(post_str('payment_note'), 0, 255);
 
-        if ($booking['status'] === 'cancelled') {
-            flash('error', 'Cancelled bookings can\'t take payments.');
-        } elseif ($amount <= 0 || $amount > $booking['balance'] + 0.001) {
-            flash('error', 'Enter an amount between ' . peso(0.01) . ' and the balance of ' . peso($booking['balance']) . '.');
-        } elseif (!isset(PAYMENT_METHODS[$method])) {
-            flash('error', 'Choose a payment method.');
+        $error = record_booking_payment($conn, $id, $amount, $method, $refNo, $paidOn, $pnote, $adminId);
+        if ($error) {
+            flash('error', $error);
         } else {
-            $paidAt = $paidOn . ' ' . date('H:i:s');
-            db_exec(
-                $conn,
-                "INSERT INTO payments (booking_id, amount, method, reference_no, notes, paid_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                "idssssi",
-                [$id, $amount, $method, $refNo ?: null, $pnote ?: null, $paidAt, $adminId]
-            );
-            add_booking_log($conn, $id, 'payment', 'Payment of ' . number_format($amount, 2) . ' received (' . PAYMENT_METHODS[$method] . ')', $adminId);
             flash('success', 'Payment of ' . peso($amount) . ' recorded.');
+        }
+        redirect($back);
+    }
+
+    // ---- Void / refund a recorded payment -------------------------------
+    if ($action === 'void_payment') {
+        $paymentId = (int) ($_POST['payment_id'] ?? 0);
+        $reason = post_str('void_reason');
+        $error = void_booking_payment($conn, $id, $paymentId, $reason, $adminId);
+        if ($error) {
+            flash('error', $error);
+        } else {
+            flash('success', 'Payment voided. The booking balance and reports have been updated.');
         }
         redirect($back);
     }
@@ -100,6 +128,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($back);
     }
 
+    // ---- Post-event equipment return & damage check ---------------------
+    if ($action === 'save_returns') {
+        $raw = is_array($_POST['ret'] ?? null) ? $_POST['ret'] : [];
+        $entries = [];
+        foreach ($raw as $itemId => $vals) {
+            if (!is_array($vals)) continue;
+            $entries[(int) $itemId] = [
+                'returned' => $vals['returned'] ?? '',
+                'damaged'  => $vals['damaged'] ?? 0,
+                'missing'  => $vals['missing'] ?? 0,
+                'fee'      => $vals['fee'] ?? 0,
+                'note'     => is_string($vals['note'] ?? null) ? $vals['note'] : '',
+                'deduct'   => !empty($vals['deduct']),
+            ];
+        }
+        $error = save_booking_returns($conn, $id, $entries, $adminId);
+        if ($error) {
+            flash('error', $error);
+        } else {
+            flash('success', 'Equipment return check saved.');
+        }
+        redirect($back . '#returns');
+    }
+
     // ---- Reschedule / edit event details ---------------------------------
     if ($action === 'schedule') {
         $newDate = clean_date(post_str('event_date'));
@@ -111,33 +163,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!in_array($booking['status'], ['pending', 'confirmed'], true)) {
             flash('error', 'Only pending or confirmed bookings can be rescheduled.');
-        } elseif (!$newDate || !$setup || !$start || !$end || $venue === '' || $guests < 1) {
-            flash('error', 'Please fill in every schedule field.');
+        } elseif (!$newDate || !$setup || !$start || !$end || $venue === '' || mb_strlen($venue) > 255 || $guests < 1 || $guests > 2000) {
+            flash('error', 'Please fill in every schedule field (1–2000 guests).');
         } elseif (!($setup < $start && $start < $end)) {
             flash('error', 'Setup must be before the start, and the start before the end.');
         } else {
             mysqli_begin_transaction($conn);
-            $errors = [];
-            if ($newDate !== $booking['event_date']) {
-                db_all($conn, "SELECT id FROM bookings WHERE event_date = ? FOR UPDATE", "s", [$newDate]);
-                $errors = booking_fit_errors($conn, $booking, $newDate);
-            }
-            if ($errors) {
+            try {
+                lock_booking_resources($conn, array_column($booking['items'], 'item_id'), array_column($booking['services'], 'service_id'));
+                $live = db_one($conn, "SELECT status, event_date FROM bookings WHERE id = ? FOR UPDATE", "i", [$id]);
+                $errors = [];
+                if (!$live || !in_array($live['status'], ['pending', 'confirmed'], true)) {
+                    $errors[] = 'Only pending or confirmed bookings can be rescheduled.';
+                } elseif ($newDate !== $live['event_date']) {
+                    db_all($conn, "SELECT id FROM bookings WHERE event_date IN (?, ?) FOR UPDATE", "ss", [$newDate, $live['event_date']]);
+                    $errors = booking_fit_errors($conn, $booking, $newDate);
+                    if ($newDate < $live['event_date'] && count_later_appointments($conn, $id, $newDate) > 0) {
+                        $errors[] = 'A scheduled appointment is dated after ' . fmt_date($newDate) . '. Cancel or update the appointment first.';
+                    }
+                }
+                if ($errors) {
+                    mysqli_rollback($conn);
+                    flash('error', 'Cannot move to ' . fmt_date($newDate) . ': ' . implode(' ', $errors));
+                } else {
+                    db_exec(
+                        $conn,
+                        "UPDATE bookings SET event_date = ?, setup_time = ?, event_start = ?, event_end = ?, venue_address = ?, guest_count = ? WHERE id = ?",
+                        "sssssii",
+                        [$newDate, $setup, $start, $end, $venue, $guests, $id]
+                    );
+                    $msg = $newDate !== $live['event_date']
+                        ? 'Rescheduled from ' . fmt_date($live['event_date']) . ' to ' . fmt_date($newDate)
+                        : 'Event schedule/venue updated';
+                    add_booking_log($conn, $id, 'updated', $msg, $adminId);
+                    mysqli_commit($conn);
+                    flash('success', $msg . '.');
+                }
+            } catch (Throwable $ex) {
                 mysqli_rollback($conn);
-                flash('error', 'Cannot move to ' . fmt_date($newDate) . ': ' . implode(' ', $errors));
-            } else {
-                db_exec(
-                    $conn,
-                    "UPDATE bookings SET event_date = ?, setup_time = ?, event_start = ?, event_end = ?, venue_address = ?, guest_count = ? WHERE id = ?",
-                    "sssssii",
-                    [$newDate, $setup, $start, $end, $venue, $guests, $id]
-                );
-                $msg = $newDate !== $booking['event_date']
-                    ? 'Rescheduled from ' . fmt_date($booking['event_date']) . ' to ' . fmt_date($newDate)
-                    : 'Event schedule/venue updated';
-                add_booking_log($conn, $id, 'updated', $msg, $adminId);
-                mysqli_commit($conn);
-                flash('success', $msg . '.');
+                error_log('Admin reschedule failed: ' . $ex->getMessage());
+                flash('error', 'Could not update the schedule. Please try again.');
             }
         }
         redirect($back);
@@ -269,10 +334,35 @@ require __DIR__ . '/../includes/admin-nav.php';
       <h2 class="panel-title">Payments <span class="muted small">paid <?php echo peso($booking['amount_paid']); ?> · balance <?php echo peso($booking['balance']); ?></span></h2>
       <?php if ($booking['payments']): ?>
         <table class="data-table data-table--compact">
-          <thead><tr><th>Date</th><th>Method</th><th>Ref #</th><th class="num">Amount</th></tr></thead>
+          <thead><tr><th>Date</th><th>Method</th><th>Ref #</th><th class="num">Amount</th><th class="no-print"></th></tr></thead>
           <tbody>
-            <?php foreach ($booking['payments'] as $p): ?>
-              <tr><td><?php echo fmt_date($p['paid_at'], 'M j, Y'); ?></td><td><?php echo e(PAYMENT_METHODS[$p['method']] ?? $p['method']); ?></td><td><?php echo e($p['reference_no']); ?></td><td class="num"><?php echo peso($p['amount']); ?></td></tr>
+            <?php foreach ($booking['payments'] as $p): $isVoid = !empty($p['voided_at']); ?>
+              <tr class="<?php echo $isVoid ? 'row-muted row-void' : ''; ?>">
+                <td><?php echo fmt_date($p['paid_at'], 'M j, Y'); ?></td>
+                <td>
+                  <?php echo e(PAYMENT_METHODS[$p['method']] ?? $p['method']); ?>
+                  <?php if ($isVoid): ?>
+                    <br /><span class="status-badge status-cancelled">Voided</span>
+                    <span class="small muted"><?php echo e($p['void_reason']); ?></span>
+                  <?php endif; ?>
+                </td>
+                <td><?php echo e($p['reference_no']); ?></td>
+                <td class="num"><?php echo $isVoid ? '<s>' . peso($p['amount']) . '</s>' : peso($p['amount']); ?></td>
+                <td class="row-actions no-print">
+                  <?php if (!$isVoid): ?>
+                    <details class="void-toggle">
+                      <summary class="link-btn link-danger">Void</summary>
+                      <form method="POST" class="void-form" data-confirm="Void this payment of <?php echo e(peso($p['amount'])); ?>?">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="action" value="void_payment" />
+                        <input type="hidden" name="payment_id" value="<?php echo (int) $p['id']; ?>" />
+                        <input type="text" name="void_reason" required maxlength="255" placeholder="Reason (e.g. typo, refunded)" />
+                        <button type="submit" class="btn-danger-link">Confirm void</button>
+                      </form>
+                    </details>
+                  <?php endif; ?>
+                </td>
+              </tr>
             <?php endforeach; ?>
           </tbody>
         </table>
@@ -301,11 +391,11 @@ require __DIR__ . '/../includes/admin-nav.php';
                     <?php echo csrf_field(); ?>
                     <input type="hidden" name="proof_id" value="<?php echo (int) $pr['id']; ?>" />
                     <div class="time-row">
-                      <div class="form-row"><label>Amount received</label><input type="number" name="amount" step="0.01" min="0.01" value="<?php echo e(number_format(min((float) $pr['amount'], $booking['balance']), 2, '.', '')); ?>" /></div>
+                      <div class="form-row"><label>Amount received</label><input type="number" name="amount" step="0.01" min="0.01" value="<?php echo e(number_format($booking['balance'] > 0 ? min((float) $pr['amount'], $booking['balance']) : (float) $pr['amount'], 2, '.', '')); ?>" /></div>
                       <div class="form-row"><label>Note / reason</label><input type="text" name="review_note" maxlength="180" placeholder="Required when rejecting" /></div>
                     </div>
                     <button type="submit" name="action" value="proof_accept" class="btn-primary" <?php echo $booking['status'] === 'cancelled' || $booking['balance'] <= 0 ? 'disabled' : ''; ?>>Accept &amp; record payment</button>
-                    <button type="submit" name="action" value="proof_reject" class="btn-danger-link">Reject</button>
+                    <button type="submit" name="action" value="proof_reject" class="btn-danger-link" formnovalidate>Reject</button>
                   </form>
                 <?php endif; ?>
               </div>
@@ -356,6 +446,63 @@ require __DIR__ . '/../includes/admin-nav.php';
       <?php endif; ?>
     </div>
   </div>
+
+  <?php
+    $canLogReturns = $booking['items'] && (
+        $booking['status'] === 'completed' ||
+        ($booking['status'] === 'confirmed' && $booking['event_date'] <= today())
+    );
+    $returnsByItem = array_column($booking['returns'], null, 'item_id');
+  ?>
+  <?php if ($canLogReturns): ?>
+    <div class="panel" id="returns">
+      <h2 class="panel-title">Equipment return &amp; condition check
+        <?php if ($booking['damage_total'] > 0): ?><span class="muted small">· damage/loss fees <?php echo peso($booking['damage_total']); ?></span><?php endif; ?>
+      </h2>
+      <p class="panel-note">Log returned, damaged, or missing items after pickup. Optionally deduct broken/lost units from inventory stock (guarded against upcoming bookings).</p>
+      <form method="POST" class="return-form">
+        <?php echo csrf_field(); ?>
+        <input type="hidden" name="action" value="save_returns" />
+        <div class="rpt-scroll">
+          <table class="data-table data-table--compact return-table">
+            <thead>
+              <tr><th>Item</th><th class="num">Rented</th><th class="num">Returned</th><th class="num">Damaged</th><th class="num">Missing</th><th class="num">Fee (<?php echo CURRENCY; ?>)</th><th>Note</th><th>Stock</th></tr>
+            </thead>
+            <tbody>
+              <?php foreach ($booking['items'] as $it):
+                  $iid = (int) $it['item_id'];
+                  $rented = (int) $it['quantity'];
+                  $rec = $returnsByItem[$iid] ?? null;
+                  $returnedVal = $rec ? (int) $rec['returned_qty'] : $rented;
+                  $damagedVal = $rec ? (int) $rec['damaged_qty'] : 0;
+                  $missingVal = $rec ? (int) $rec['missing_qty'] : 0;
+                  $feeVal = $rec ? number_format((float) $rec['damage_fee'], 2, '.', '') : '0.00';
+                  $noteVal = $rec['notes'] ?? '';
+                  $deductChecked = $rec && (int) $rec['stock_deducted'] > 0;
+              ?>
+                <tr>
+                  <td><strong><?php echo e($it['name']); ?></strong></td>
+                  <td class="num"><?php echo $rented; ?></td>
+                  <td class="num"><input type="number" name="ret[<?php echo $iid; ?>][returned]" min="0" max="<?php echo $rented; ?>" value="<?php echo $returnedVal; ?>" class="ret-num" aria-label="Returned <?php echo e($it['name']); ?>" /></td>
+                  <td class="num"><input type="number" name="ret[<?php echo $iid; ?>][damaged]" min="0" max="<?php echo $rented; ?>" value="<?php echo $damagedVal; ?>" class="ret-num" aria-label="Damaged <?php echo e($it['name']); ?>" /></td>
+                  <td class="num"><input type="number" name="ret[<?php echo $iid; ?>][missing]" min="0" max="<?php echo $rented; ?>" value="<?php echo $missingVal; ?>" class="ret-num" aria-label="Missing <?php echo e($it['name']); ?>" /></td>
+                  <td class="num"><input type="number" name="ret[<?php echo $iid; ?>][fee]" min="0" step="0.01" value="<?php echo e($feeVal); ?>" class="ret-fee" aria-label="Damage fee for <?php echo e($it['name']); ?>" /></td>
+                  <td><input type="text" name="ret[<?php echo $iid; ?>][note]" maxlength="255" value="<?php echo e($noteVal); ?>" placeholder="Condition / details" class="ret-note" /></td>
+                  <td>
+                    <label class="ret-deduct" title="Subtract damaged + missing units from total inventory">
+                      <input type="checkbox" name="ret[<?php echo $iid; ?>][deduct]" value="1" <?php echo $deductChecked ? 'checked' : ''; ?> />
+                      <span class="small">Deduct</span>
+                    </label>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+        <button type="submit" class="btn-ghost" style="margin-top:1rem">Save return check</button>
+      </form>
+    </div>
+  <?php endif; ?>
 
   <div class="panel">
     <h2 class="panel-title">Timeline</h2>

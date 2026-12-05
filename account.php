@@ -22,9 +22,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'password') {
-        $current = $_POST['current_password'] ?? '';
-        $new = $_POST['new_password'] ?? '';
-        $confirm = $_POST['confirm_password'] ?? '';
+        $current = post_raw('current_password');
+        $new = post_raw('new_password');
+        $confirm = post_raw('confirm_password');
         $hash = db_value($conn, "SELECT password FROM users WHERE id = ?", "i", [$uid]);
 
         if (!password_verify($current, (string) $hash)) {
@@ -34,7 +34,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($new !== $confirm) {
             flash('error', 'The new passwords don\'t match.');
         } else {
-            db_exec($conn, "UPDATE users SET password = ? WHERE id = ?", "si", [password_hash($new, PASSWORD_DEFAULT), $uid]);
+            try {
+                db_exec($conn, "UPDATE users SET password = ?, session_version = session_version + 1 WHERE id = ?", "si", [password_hash($new, PASSWORD_DEFAULT), $uid]);
+                $_SESSION['session_version'] = (int) db_value($conn, "SELECT session_version FROM users WHERE id = ?", "i", [$uid]);
+            } catch (mysqli_sql_exception $ex) {
+                db_exec($conn, "UPDATE users SET password = ? WHERE id = ?", "si", [password_hash($new, PASSWORD_DEFAULT), $uid]);
+            }
             session_regenerate_id(true);
             flash('success', 'Password changed.');
         }
@@ -42,13 +47,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'cancel_appointment') {
         $apptId = (int) ($_POST['appointment_id'] ?? 0);
-        db_exec(
+        $changed = db_affected(
             $conn,
             "UPDATE appointments SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'scheduled'",
             "ii",
             [$apptId, $uid]
         );
-        flash('success', 'Appointment cancelled.');
+        flash($changed ? 'success' : 'error', $changed ? 'Appointment cancelled.' : 'That appointment could not be cancelled.');
     }
     redirect('account.php');
 }
@@ -57,7 +62,7 @@ $me = db_one($conn, "SELECT * FROM users WHERE id = ?", "i", [$uid]);
 
 $bookings = db_all(
     $conn,
-    "SELECT b.*, COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id), 0) AS paid
+    "SELECT b.*, COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id" . payments_active_sql($conn, 'p') . "), 0) AS paid
      FROM bookings b WHERE b.user_id = ? ORDER BY b.event_date DESC",
     "i",
     [$uid]

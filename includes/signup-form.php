@@ -13,11 +13,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signup_submit'])) {
     $fullName = post_str('full_name');
     $email = strtolower(post_str('email'));
     $phone = post_str('phone');
-    $password = $_POST['password'] ?? '';
-    $confirmPassword = $_POST['confirm_password'] ?? '';
+    $password = post_raw('password');
+    $confirmPassword = post_raw('confirm_password');
 
-    if ($fullName === '' || $email === '' || $phone === '' || $password === '' || $confirmPassword === '') {
+    if (honeypot_tripped()) {
+        $signupError = "We couldn't create that account. Please try again.";
+    } elseif ($fullName === '' || $email === '' || $phone === '' || $password === '' || $confirmPassword === '') {
         $signupError = "Please fill in all fields.";
+    } elseif (mb_strlen($fullName) > 100 || mb_strlen($email) > 150) {
+        $signupError = "Name or email is too long.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $signupError = "That email address doesn't look valid.";
     } elseif (!preg_match('/^[0-9+()\s-]{7,20}$/', $phone)) {
@@ -33,17 +37,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signup_submit'])) {
         // Never store the raw password — password_hash() one-way hashes it.
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-        $newId = db_exec(
-            $conn,
-            "INSERT INTO users (full_name, email, phone, password) VALUES (?, ?, ?, ?)",
-            "ssss",
-            [$fullName, $email, $phone, $hashedPassword]
-        );
+        try {
+            $newId = db_exec(
+                $conn,
+                "INSERT INTO users (full_name, email, phone, password) VALUES (?, ?, ?, ?)",
+                "ssss",
+                [$fullName, $email, $phone, $hashedPassword]
+            );
+        } catch (mysqli_sql_exception $ex) {
+            if ((int) $ex->getCode() === 1062) {
+                $signupError = "An account with that email already exists.";
+                return;
+            }
+            throw $ex;
+        }
 
         // Log them straight in — one less step before they can book.
-        login_user(['id' => $newId, 'email' => $email, 'full_name' => $fullName, 'role' => 'customer']);
+        login_user(['id' => $newId, 'email' => $email, 'full_name' => $fullName, 'role' => 'customer', 'session_version' => 1]);
         flash('success', "Welcome, $fullName! Your account is ready.");
-        $next = safe_next($_POST['next'] ?? '');
+        $next = safe_next(post_str('next'));
         redirect($next !== '' ? $next : 'account.php');
     }
 }

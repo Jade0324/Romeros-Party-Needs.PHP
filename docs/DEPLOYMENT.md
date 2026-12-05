@@ -49,7 +49,7 @@ Open **phpMyAdmin** from the hosting panel.
 **A) Demo data (recommended for presentations)**
 1. Click **your database** in the left sidebar. This matters.
 2. **Import** tab → choose `db_setup/db-live.sql` → **Import** (button at the bottom).
-3. You should see 14 tables.
+3. You should see 20 tables.
 
 **B) Migrating your own local data**
 1. On your computer, open `http://localhost/phpmyadmin` → click `romeros_party_db` → **Export** → *Quick*, format *SQL* → **Export**. You get a `.sql` file.
@@ -63,6 +63,8 @@ Open **phpMyAdmin** from the hosting panel.
 | `002_inventory_item_photos.sql` | Photos for rental items |
 | `003_report_indexes.sql` | Indexes that keep the dashboard and Reports fast (data unchanged) |
 | `004_payment_proofs.sql` | Customers' payment screenshots waiting for review (new table, data unchanged) |
+| `005_v14_operations_and_settings.sql` | Admin Settings (`settings`), return/damage log (`booking_returns`), password resets (`password_resets`), payment void columns, `users.session_version`, junction unique keys |
+| `006_event_packages.sql` | Reusable event packages (`packages`, `package_items`, `package_services`) for quick-start booking presets |
 
 ## Step 4: Upload the files
 
@@ -72,6 +74,7 @@ Use the host's **File Manager** or an FTP program like **FileZilla** (the host s
 ```
 index.php  about.php  services.php  contact.php  book.php  booking.php
 account.php  appointment.php  login.php  signup.php  logout.php  404.php  proof.php
+forgot-password.php  reset-password.php
 .htaccess              ← important (it's a hidden file; enable "show hidden files")
 admin/   api/   assets/   includes/   db_setup/   private-uploads/
 ```
@@ -102,7 +105,9 @@ Check that `private-uploads/.htaccess` arrived (hidden file): it stops anyone fr
 
 ## Step 6b: Your contact and payment details
 
-Open `includes/config.php` and fill in what customers should see (leave any of them as `''` to hide it):
+Log in as admin and open **Admin → Settings** to fill in your phone, email, address, Facebook link, GCash/bank payment details, and booking rules (or set defaults in `includes/config.php`). Leaving any contact field empty hides it cleanly.
+
+To send real emails (password resets, booking/payment updates) on a live host, add `$mail_enabled = true;` and `$mail_from = "bookings@your-domain.com";` to `includes/db.local.php`.
 
 ```php
 define('BUSINESS_PHONE', '0917 123 4567');

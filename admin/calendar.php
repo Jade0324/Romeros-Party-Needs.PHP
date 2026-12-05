@@ -7,17 +7,23 @@ require_admin();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
     $date = clean_date(post_str('date'));
-    if (($_POST['action'] ?? '') === 'block' && $date) {
+    if (post_str('action') === 'block' && $date) {
         $reason = post_str('reason') ?: 'Closed';
-        db_exec($conn, "INSERT IGNORE INTO blocked_dates (blocked_date, reason, created_by) VALUES (?, ?, ?)", "ssi", [$date, $reason, current_user_id()]);
+        db_exec(
+            $conn,
+            "INSERT INTO blocked_dates (blocked_date, reason, created_by) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE reason = VALUES(reason), created_by = VALUES(created_by)",
+            "ssi",
+            [$date, $reason, current_user_id()]
+        );
         $existing = count_active_bookings($conn, $date);
         flash('success', fmt_date($date) . ' blocked for new bookings and appointments.' . ($existing ? " Note: $existing existing booking(s) on that date are not affected." : ''));
     }
-    if (($_POST['action'] ?? '') === 'unblock' && $date) {
+    if (post_str('action') === 'unblock' && $date) {
         db_exec($conn, "DELETE FROM blocked_dates WHERE blocked_date = ?", "s", [$date]);
         flash('success', fmt_date($date) . ' is open again.');
     }
-    redirect('admin/calendar.php?' . http_build_query(array_filter(['month' => $_POST['month'] ?? '', 'day' => $_POST['day'] ?? ''])));
+    redirect('admin/calendar.php?' . http_build_query(array_filter(['month' => post_str('month'), 'day' => post_str('day')])));
 }
 
 // ---- Which month / day to show -----------------------------------------
@@ -78,7 +84,7 @@ if ($day) {
         "s",
         [$day]
     );
-    // Everything that has to go on the truck that day, across all bookings.
+    // Everything that goes on the truck that day (includes completed bookings on past days).
     $loadList = db_all(
         $conn,
         "SELECT i.name, i.unit, i.total_quantity, c.name AS category_name, SUM(bi.quantity) AS qty
@@ -86,7 +92,7 @@ if ($day) {
          JOIN bookings b ON b.id = bi.booking_id
          JOIN inventory_items i ON i.id = bi.item_id
          JOIN categories c ON c.id = i.category_id
-         WHERE b.event_date = ? AND b.status IN ('pending','confirmed')
+         WHERE b.event_date = ? AND b.status IN ('pending','confirmed','completed')
          GROUP BY i.id, i.name, i.unit, i.total_quantity, c.name, c.sort_order
          ORDER BY c.sort_order, i.name",
         "s",
@@ -96,7 +102,7 @@ if ($day) {
         $conn,
         "SELECT s.name, s.daily_capacity, COUNT(*) AS used
          FROM booking_services bs JOIN bookings b ON b.id = bs.booking_id JOIN services s ON s.id = bs.service_id
-         WHERE b.event_date = ? AND b.status IN ('pending','confirmed')
+         WHERE b.event_date = ? AND b.status IN ('pending','confirmed','completed')
          GROUP BY s.id, s.name, s.daily_capacity",
         "s",
         [$day]
@@ -166,21 +172,24 @@ require __DIR__ . '/../includes/admin-nav.php';
     <div class="panel day-plan" id="day-plan">
       <div class="admin-head">
         <h2 class="panel-title">Day plan — <?php echo fmt_date($day, 'l, F j, Y'); ?></h2>
-        <form method="POST" class="inline-form">
-          <?php echo csrf_field(); ?>
-          <input type="hidden" name="date" value="<?php echo e($day); ?>" />
-          <input type="hidden" name="month" value="<?php echo e($month); ?>" />
-          <input type="hidden" name="day" value="<?php echo e($day); ?>" />
-          <?php if (isset($blocked[$day])): ?>
-            <span class="muted small">Blocked: <?php echo e($blocked[$day]); ?></span>
-            <input type="hidden" name="action" value="unblock" />
-            <button class="btn-ghost">Unblock date</button>
-          <?php elseif ($day >= today()): ?>
-            <input type="hidden" name="action" value="block" />
-            <input type="text" name="reason" placeholder="Reason (optional)" maxlength="255" />
-            <button class="btn-ghost">Block this date</button>
-          <?php endif; ?>
-        </form>
+        <div class="admin-head-actions no-print">
+          <button type="button" class="btn-ghost" onclick="window.print()">Print day plan</button>
+          <form method="POST" class="inline-form">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="date" value="<?php echo e($day); ?>" />
+            <input type="hidden" name="month" value="<?php echo e($month); ?>" />
+            <input type="hidden" name="day" value="<?php echo e($day); ?>" />
+            <?php if (isset($blocked[$day])): ?>
+              <span class="muted small">Blocked: <?php echo e($blocked[$day]); ?></span>
+              <input type="hidden" name="action" value="unblock" />
+              <button class="btn-ghost">Unblock date</button>
+            <?php elseif ($day >= today()): ?>
+              <input type="hidden" name="action" value="block" />
+              <input type="text" name="reason" placeholder="Reason (optional)" maxlength="255" />
+              <button class="btn-ghost">Block this date</button>
+            <?php endif; ?>
+          </form>
+        </div>
       </div>
 
       <div class="detail-grid">

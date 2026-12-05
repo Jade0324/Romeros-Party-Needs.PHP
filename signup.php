@@ -32,6 +32,7 @@ require_once 'includes/header.php';
     <input type="hidden" name="signup_submit" value="1" />
     <input type="hidden" name="next" value="<?php echo e($next); ?>" />
     <?php echo csrf_field(); ?>
+    <?php echo honeypot_field(); ?>
 
     <div class="form-row">
       <label for="full_name">Full name</label>

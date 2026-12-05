@@ -64,7 +64,8 @@
       baseUrl: <?php echo json_encode(BASE_URL); ?>,
       currency: <?php echo json_encode(CURRENCY); ?>,
       deliveryFee: <?php echo json_encode(DELIVERY_FEE); ?>,
-      downPaymentRate: <?php echo json_encode(DOWN_PAYMENT_RATE); ?>
+      downPaymentRate: <?php echo json_encode(DOWN_PAYMENT_RATE); ?>,
+      today: <?php echo json_encode(today()); ?>
     };
   </script>
   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>

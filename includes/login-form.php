@@ -3,8 +3,7 @@
 /** @var mysqli $conn  Tells the code editor where $conn comes from. */
 
 if (isset($_SESSION['user_id'])) {
-    header("Location: index.php");
-    exit;
+    redirect('index.php');
 }
 
 $loginSubmitted = false;
@@ -28,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_submit'])) {
     $loginSubmitted = true;
 
     $email = strtolower(post_str('email'));
-    $password = $_POST['password'] ?? '';
+    $password = post_raw('password');
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
 
     if ($email === '' || $password === '') {
@@ -37,7 +36,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_submit'])) {
         // Slows down anyone trying to guess passwords.
         $loginError = "Too many failed attempts. Please wait " . LOGIN_LOCK_MINUTES . " minutes and try again.";
     } else {
-        $user = db_one($conn, "SELECT id, full_name, email, password, role, is_active FROM users WHERE email = ?", "s", [$email]);
+        try {
+            $user = db_one($conn, "SELECT id, full_name, email, password, role, is_active, session_version FROM users WHERE email = ?", "s", [$email]);
+        } catch (mysqli_sql_exception $ex) {
+            $user = db_one($conn, "SELECT id, full_name, email, password, role, is_active FROM users WHERE email = ?", "s", [$email]);
+        }
 
         // Deliberately vague error either way — don't reveal whether the
         // email exists or the password was wrong. That distinction is
@@ -58,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_submit'])) {
             flash('success', 'Welcome back, ' . $user['full_name'] . '!');
 
             // Send them back to the page that asked them to log in.
-            $next = safe_next($_POST['next'] ?? '');
+            $next = safe_next(post_str('next'));
             if ($next !== '') {
                 redirect($next);
             }
