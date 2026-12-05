@@ -255,3 +255,18 @@ $(function () {
     });
   });
 });
+
+// Phones: item lists (Qty / Price / Subtotal) hide the unit-price column so
+// the subtotals and total fit on screen; see .data-table--fit in style.css.
+$(function () {
+  $(".data-table").each(function () {
+    var labels = $(this).find("thead th").map(function () {
+      return $.trim($(this).text()).toLowerCase();
+    }).get();
+    var col = labels.indexOf("price");
+    if (col < 0 || labels.indexOf("subtotal") < 0) return;
+    $(this).addClass("data-table--fit").find("thead tr, tbody tr").each(function () {
+      $(this).children().eq(col).addClass("col-unit-price");
+    });
+  });
+});
