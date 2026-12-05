@@ -310,3 +310,11 @@ $(function () {
     });
   });
 });
+
+// QA BUG-001: after logging out, the browser's Back button could show the
+// previous page from its back/forward cache without asking the server.
+// Reload such pages so the server decides again (logged-out visitors are
+// sent to the login page).
+window.addEventListener("pageshow", function (e) {
+  if (e.persisted) window.location.reload();
+});
