@@ -58,6 +58,17 @@ Each note from the QA document, what was wrong, and what changed. All covered by
 * **Database:** `db_setup/migrations/007_inquiry_replies.sql` adds `inquiries.reply`, `replied_at`, `replied_by` (nullable; no rows changed). `db.sql` / `db-live.sql` updated; `admin/system.php` checks the new column. Applied to the local database with `tests/apply-migration.php` (backup first), along with 005 and 006.
 * **Verified:** `C:\xampp\php\php.exe -d extension=gd tests\run-tests.php --reset`: **244 of 244 passed**, data restored afterwards. Screenshots on demo data (desktop 1366px and phone 390px) of every changed screen.
 
+### QA sync & final check (Manzon, PM, Dec 5)
+
+Branch: `manzon` (= `romerojohndavidbranch` + 1 commit). Brought both testers' findings together and closed the ones QA round 1 didn't cover (it handled the second tester's notes only).
+
+* **Combined QA workbook (v3):** the first tester's workbook (same sheets and results) plus the second tester's notes, a *Priority* sheet, a *Scope* column (Must run / Optional / Automated / Postpone / Developer) so testers only run what sign-off needs, test cases for payment proofs (TC-171–176) and v1.4 features (TC-181–188), and Romero's answers to the 7 notes. Kept outside the repo for now; where it lives in `docs/` is still to be decided.
+* **Back after logout (first tester's BUG-001):** v1.4 already expires the session cookie; pages the browser restores from its back/forward cache now reload, so the server sends logged-out visitors to the login page (`assets/js/script.js`, one block appended at the end; no existing lines changed).
+* **404 page shows server versions (BUG-002):** already fixed in v1.3; checked again on v1.4 (`/nopage.php` shows the site's own page, no Apache/PHP versions). Closed.
+* **Final check:** all 4 bugs closed; smoke test 12 of 12; the 7 notes, payment proofs and v1.4 features passed through the automated checks above, plus a manual check of contact, guests and Back after logout. *Admin → Settings* with blank or negative values (TC-184) left as an optional live-site spot check.
+* **Local database:** migrations 005–007 applied with `tests/apply-migration.php` (backup first).
+* **Verified:** `C:\xampp\php\php.exe tests\run-tests.php --reset`: **242 of 242 passed** (the 2 GD photo checks need `-d extension=gd`), data restored afterwards.
+
 ---
 
 ## v1.3 — Design merge finished + customers send payment screenshots (Dec 3, 2026)
