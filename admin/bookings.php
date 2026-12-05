@@ -37,7 +37,8 @@ $orderSql = " ORDER BY (b.status IN ('pending','confirmed') AND b.event_date >= 
                        CASE WHEN b.event_date >= CURDATE() THEN b.event_date END ASC,
                        b.event_date DESC, b.id DESC";
 $selectSql = "SELECT b.*, u.full_name, u.email, u.phone,
-                     COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id" . payments_active_sql($conn, 'p') . "), 0) AS paid" . $fromSql . $orderSql;
+                     COALESCE((SELECT SUM(amount) FROM payments p WHERE p.booking_id = b.id" . payments_active_sql($conn, 'p') . "), 0) AS paid,"
+                     . " (SELECT COUNT(*) FROM payment_proofs pp WHERE pp.booking_id = b.id AND pp.status = 'pending') AS waiting_proofs" . $fromSql . $orderSql;
 
 // The filters currently in use, so links (pages, export) keep them.
 $filterQuery = array_filter(['status' => $status, 'view' => $view, 'q' => $q, 'from' => $from, 'to' => $to, 'user' => $userFilter ?: '']);
@@ -103,6 +104,7 @@ function filter_link(string $label, array $query, bool $active): string
       }
     ?>
   </div>
+  <p class="muted small list-hint">Click a reference (or its <em>Next step</em>) to open the booking: that's where you confirm, complete or cancel it, record payments and check payment proofs.</p>
 
   <form class="filter-bar" method="GET">
     <?php if ($status): ?><input type="hidden" name="status" value="<?php echo e($status); ?>" /><?php endif; ?>
@@ -117,9 +119,9 @@ function filter_link(string $label, array $query, bool $active): string
 
   <div class="panel panel--flush">
     <?php if ($bookings): ?>
-      <table class="data-table">
+      <table class="data-table bookings-table">
         <thead>
-          <tr><th>Reference</th><th>Event date</th><th>Customer</th><th>Event</th><th>Status</th><th class="num">Total</th><th class="num">Paid</th><th>Payment</th></tr>
+          <tr><th>Reference</th><th>Event date</th><th>Customer</th><th>Event</th><th>Status</th><th class="num">Total</th><th class="num">Paid</th><th>Payment</th><th>Next step</th></tr>
         </thead>
         <tbody>
           <?php foreach ($bookings as $b): ?>
@@ -132,6 +134,21 @@ function filter_link(string $label, array $query, bool $active): string
               <td class="num"><?php echo peso($b['total_amount']); ?></td>
               <td class="num"><?php echo peso($b['paid']); ?></td>
               <td><?php echo status_badge(payment_status((float) $b['total_amount'], (float) $b['paid'])); ?></td>
+              <td class="next-step"><?php
+                // What this booking is waiting for; each link opens the booking where that button is.
+                $open = 'booking.php?id=' . (int) $b['id'];
+                if ($b['status'] === 'pending') {
+                    echo '<a href="' . $open . '#status">Review &amp; confirm&nbsp;&rarr;</a>';
+                } elseif ((int) $b['waiting_proofs'] > 0 && $b['status'] !== 'cancelled') {
+                    echo '<a href="' . $open . '#proofs">Check ' . (int) $b['waiting_proofs'] . ' payment proof' . ((int) $b['waiting_proofs'] === 1 ? '' : 's') . '&nbsp;&rarr;</a>';
+                } elseif ($b['status'] === 'confirmed' && $b['event_date'] <= today()) {
+                    echo '<a href="' . $open . '#status">Mark completed&nbsp;&rarr;</a>';
+                } elseif ($b['status'] === 'confirmed') {
+                    echo '<span class="muted small">Complete after ' . str_replace(' ', '&nbsp;', fmt_date($b['event_date'], 'M j')) . '</span>';
+                } else {
+                    echo '<a class="muted" href="' . $open . '">Open</a>';
+                }
+              ?></td>
             </tr>
           <?php endforeach; ?>
         </tbody>

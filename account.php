@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'profile') {
         $name = post_str('full_name');
         $phone = post_str('phone');
-        if ($name === '' || !preg_match('/^[0-9+()\s-]{7,20}$/', $phone)) {
+        if ($name === '' || !valid_phone($phone)) {
             flash('error', 'Please enter your name and a valid phone number.');
         } else {
             db_exec($conn, "UPDATE users SET full_name = ?, phone = ? WHERE id = ?", "ssi", [$name, $phone, $uid]);
@@ -79,7 +79,9 @@ $appointments = db_all(
     "is",
     [$uid, today()]
 );
-$inquiries = db_all($conn, "SELECT * FROM inquiries WHERE user_id = ? ORDER BY created_at DESC LIMIT 5", "i", [$uid]);
+// Their messages, including ones sent from Contact before they had an account
+// (same email). Replies from the admin show underneath.
+$inquiries = db_all($conn, "SELECT * FROM inquiries WHERE user_id = ? OR (user_id IS NULL AND email = ?) ORDER BY created_at DESC LIMIT 5", "is", [$uid, $me['email']]);
 
 $pageTitle = "My Account | Romero's Party Needs";
 $activePage = "account";
@@ -179,7 +181,7 @@ function booking_card(array $b): void { ?>
           </div>
           <div class="form-row">
             <label for="phone">Mobile number</label>
-            <input type="tel" id="phone" name="phone" required value="<?php echo e($me['phone']); ?>" />
+            <input type="tel" id="phone" name="phone" required inputmode="tel" autocomplete="tel" maxlength="20" pattern="<?php echo PHONE_PATTERN; ?>" value="<?php echo e($me['phone']); ?>" />
           </div>
           <button type="submit" class="btn-ghost">Save profile</button>
         </form>
@@ -218,6 +220,14 @@ function booking_card(array $b): void { ?>
                 <span class="muted small"><?php echo fmt_date($q['created_at'], 'M j, Y'); ?></span>
                 <?php echo status_badge($q['status']); ?><br />
                 <?php echo e(mb_strimwidth($q['inquiry'], 0, 90, '…')); ?>
+                <?php if (!empty($q['reply'])): ?>
+                  <div class="inquiry-reply">
+                    <span class="inquiry-reply-label">Reply from us · <?php echo fmt_date($q['replied_at'], 'M j, Y'); ?></span>
+                    <p><?php echo nl2br(e($q['reply'])); ?></p>
+                  </div>
+                <?php elseif ($q['status'] === 'replied'): ?>
+                  <br /><span class="muted small">We answered you by phone or Messenger.</span>
+                <?php endif; ?>
               </li>
             <?php endforeach; ?>
           </ul>

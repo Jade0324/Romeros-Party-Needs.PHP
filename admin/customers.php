@@ -56,7 +56,7 @@ require __DIR__ . '/../includes/admin-nav.php';
         <tbody>
           <?php foreach ($customers as $c): ?>
             <tr>
-              <td><a href="bookings.php?user=<?php echo (int) $c['id']; ?>"><strong><?php echo e($c['full_name']); ?></strong></a></td>
+              <td><a href="bookings.php?user=<?php echo (int) $c['id']; ?>"><strong><?php echo e($c['full_name']); ?></strong></a><br /><a class="small" href="<?php echo url('book.php?customer=' . (int) $c['id']); ?>">+ New booking</a></td>
               <td class="small"><a href="mailto:<?php echo e($c['email']); ?>"><?php echo e($c['email']); ?></a><br /><a href="tel:<?php echo e($c['phone']); ?>"><?php echo e($c['phone']); ?></a></td>
               <td class="num"><?php echo (int) $c['bookings']; ?></td>
               <td class="num"><?php echo (int) $c['active']; ?></td>

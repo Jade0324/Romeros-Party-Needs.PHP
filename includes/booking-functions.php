@@ -235,7 +235,8 @@ function add_booking_log(mysqli $conn, int $bookingId, string $action, string $n
         $conn,
         "INSERT INTO booking_logs (booking_id, action, note, created_by) VALUES (?, ?, ?, ?)",
         "issi",
-        [$bookingId, $action, $note, $userId]
+        // note is VARCHAR(255): a longer note would fail the whole transaction.
+        [$bookingId, $action, mb_strimwidth($note, 0, 255, '…'), $userId]
     );
 }
 
@@ -920,4 +921,44 @@ function get_event_packages(mysqli $conn, bool $activeOnly = true): array
     } catch (Throwable $ex) {
         return [];
     }
+}
+
+/**
+ * Admin "Booking for" box on book.php: find a customer account from what
+ * was typed or picked from the suggestions: "Juan Dela Cruz <juan@example.com>",
+ * just the email, or a full name that only one customer has.
+ * Returns ['id' => int] or ['error' => message].
+ */
+function find_customer_account(mysqli $conn, string $lookup): array
+{
+    $lookup = trim($lookup);
+    $email = preg_match('/<([^<>\s]+@[^<>\s]+)>\s*$/', $lookup, $m) ? $m[1] : $lookup;
+    if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $id = (int) db_value($conn, "SELECT id FROM users WHERE email = ? AND role = 'customer' AND is_active = 1", "s", [$email]);
+        return $id ? ['id' => $id] : ['error' => "No active customer account uses $email. Pick a name from the list, or create the account first (Admin → Accounts)."];
+    }
+    $matches = db_all($conn, "SELECT id FROM users WHERE full_name = ? AND role = 'customer' AND is_active = 1", "s", [$lookup]);
+    if (count($matches) === 1) {
+        return ['id' => (int) $matches[0]['id']];
+    }
+    return ['error' => $matches
+        ? "More than one customer is called “{$lookup}”. Pick the one with the right email from the list."
+        : "No customer account matches “{$lookup}”. Pick a name from the list, or create the account first (Admin → Accounts)."];
+}
+
+/**
+ * True once migration 007 (inquiry replies) is in the database. Before that,
+ * Inquiries and My account still work; only writing a reply is unavailable.
+ */
+function inquiry_replies_ready(mysqli $conn): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        $ready = (int) db_value(
+            $conn,
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'inquiries' AND COLUMN_NAME = 'reply'"
+        ) > 0;
+    }
+    return $ready;
 }

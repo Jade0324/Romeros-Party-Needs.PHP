@@ -416,6 +416,23 @@ function clean_date(string $value): ?string
     return ($d && $d->format('Y-m-d') === $value) ? $value : null;
 }
 
+/**
+ * A phone number as people type it: digits with optional spaces, dashes,
+ * brackets and a leading +, e.g. "0917 123 4567" or "+63 917 123 4567".
+ * Needs 7 to 15 digits; letters are refused. One rule for every form
+ * (contact, sign-up, profile, admin accounts).
+ */
+const PHONE_PATTERN = '[0-9+\(\)\s\-]{7,20}'; // escaped so browsers' strict pattern mode accepts it
+
+function valid_phone(string $phone): bool
+{
+    if (!preg_match('/^\+?[0-9()\s\-]{7,20}$/', $phone)) {
+        return false;
+    }
+    $digits = strlen(preg_replace('/\D/', '', $phone));
+    return $digits >= 7 && $digits <= 15;
+}
+
 function clean_time(string $value): ?string
 {
     return preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', substr($value, 0, 5)) ? substr($value, 0, 5) : null;

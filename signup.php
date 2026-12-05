@@ -48,8 +48,8 @@ require_once 'includes/header.php';
 
     <div class="form-row">
       <label for="phone">Mobile number</label>
-      <input type="tel" id="phone" name="phone" required autocomplete="tel" placeholder="0917 123 4567" value="<?php echo old('phone'); ?>" />
-      <span class="field-error" data-for="phone">We need a number to coordinate delivery and setup.</span>
+      <input type="tel" id="phone" name="phone" required inputmode="tel" autocomplete="tel" maxlength="20" pattern="<?php echo PHONE_PATTERN; ?>" placeholder="0917 123 4567" value="<?php echo old('phone'); ?>" />
+      <span class="field-error" data-for="phone">We need a mobile number (numbers only, e.g. 0917 123 4567) to coordinate delivery and setup.</span>
     </div>
 
     <div class="form-row">

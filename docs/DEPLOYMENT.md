@@ -65,6 +65,7 @@ Open **phpMyAdmin** from the hosting panel.
 | `004_payment_proofs.sql` | Customers' payment screenshots waiting for review (new table, data unchanged) |
 | `005_v14_operations_and_settings.sql` | Admin Settings (`settings`), return/damage log (`booking_returns`), password resets (`password_resets`), payment void columns, `users.session_version`, junction unique keys |
 | `006_event_packages.sql` | Reusable event packages (`packages`, `package_items`, `package_services`) for quick-start booking presets |
+| `007_inquiry_replies.sql` | Replies to inquiries (`inquiries.reply`, `replied_at`, `replied_by`): written on Admin → Inquiries, shown under My account |
 
 ## Step 4: Upload the files
 

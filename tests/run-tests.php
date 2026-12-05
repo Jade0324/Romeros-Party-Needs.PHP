@@ -518,9 +518,10 @@ db_exec($conn, "INSERT INTO bookings (reference, user_id, event_type, event_date
                       (SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b) s");
 $totalB = (int) q("SELECT COUNT(*) FROM bookings");
 $admin->get('admin/bookings.php');
-test('bookings list shows 50 per page with a pager', substr_count($admin->body, 'booking.php?id=') === 50 && $admin->has("Showing 1–50 of $totalB"));
+// One reference cell per row (rows also have a "Next step" link, so don't count every link).
+test('bookings list shows 50 per page with a pager', substr_count($admin->body, '<td><a href="booking.php?id=') === 50 && $admin->has("Showing 1–50 of $totalB"));
 $admin->get('admin/bookings.php?page=2');
-test('page 2 shows the rest', substr_count($admin->body, 'booking.php?id=') === $totalB - 50 && $admin->has('Page 2 of 2'));
+test('page 2 shows the rest', substr_count($admin->body, '<td><a href="booking.php?id=') === $totalB - 50 && $admin->has('Page 2 of 2'));
 $admin->get('admin/bookings.php?page=99');
 test('a page number past the end shows the last page', $admin->status === 200 && $admin->has('Page 2 of 2'));
 db_exec($conn, "DELETE FROM bookings WHERE reference LIKE 'RPN-PG%'");
@@ -658,7 +659,7 @@ $admin->get('proof.php?id=' . (int) ($proof1['id'] ?? 0));
 test('proof.php: admins can open it', $admin->status === 200 && $admin->header('content-type') === 'image/png');
 
 $admin->get('admin/index.php');
-test('dashboard: "Payment proofs to check" card and list', $admin->has('Payment proofs to check') && $admin->has('booking.php?id=' . $pid . '#proofs') && !$admin->phpErrors());
+test('dashboard: "Payment proofs to check" card and list', $admin->has('Payment proofs to check') && $admin->has('booking.php?id=' . $pid . '#proof') /* #proofs or #proof-<id> */ && !$admin->phpErrors());
 $admin->get('admin/booking.php?id=' . $pid);
 test('admin booking page: proof with Accept / Reject', $admin->has('Accept &amp; record payment') && $admin->has('value="proof_reject"') && !$admin->phpErrors());
 
@@ -938,6 +939,155 @@ test('deleting a package removes it and cascades child rows',
 // 11. System check green with all 20 tables & 5 indexes.
 $admin->get('admin/system.php');
 test('system check: 20 of 20 tables and 0 problems', $admin->has('20 of 20 tables present') && $admin->has('5 of 5 performance indexes') && $admin->has('>0 problems<'));
+
+// ==========================================================================
+section('QA round 1: the group\'s testing notes (Claude)');
+
+// QA 1. Contact page: no past event dates, no letters in the phone number.
+$inquiryCount = fn () => (int) q("SELECT COUNT(*) FROM inquiries");
+$contact = ['contact_submit' => 1, 'name' => 'QA Tester', 'email' => 'qa.tester@example.com', 'message' => 'QA round 1 test message'];
+$before = $inquiryCount();
+$g->get('contact.php');
+test('contact: event date field starts at today (min) and phone has a numbers-only pattern',
+    $g->has('min="' . today() . '"') && $g->has('inputmode="tel"') && $g->has('pattern="' . PHONE_PATTERN . '"'));
+$g->post('contact.php', $contact + ['phone' => 'fvsefvsoeifjsvieve', 'eventDate' => day(20)]);
+test('contact: a phone number with letters is refused', $g->has('numbers only') && $inquiryCount() === $before);
+$g->post('contact.php', $contact + ['phone' => '0917 123 4567', 'eventDate' => date('Y-m-d', strtotime('-3 days'))]);
+test('contact: an event date that has passed is refused', $g->has('already passed') && $inquiryCount() === $before);
+$g->post('contact.php', $contact + ['phone' => '+63 917 123 4567', 'eventDate' => today()]);
+test('contact: a real phone number and today\'s date are accepted', $inquiryCount() === $before + 1);
+test('valid_phone(): accepts PH formats, refuses letters and too few digits',
+    valid_phone('0917 123 4567') && valid_phone('(02) 8123-4567') && valid_phone('+63 917 123 4567')
+    && !valid_phone('fvsefvsoeifjsvieve') && !valid_phone('0917abc4567') && !valid_phone('12345') && !valid_phone('++63 917 123'));
+
+// QA 2. "Replied" inquiries: the admin writes the reply; the customer reads it.
+$juanInq = (int) q("SELECT id FROM inquiries WHERE user_id = 2 ORDER BY id LIMIT 1");
+$guestInq = (int) q("SELECT id FROM inquiries WHERE user_id IS NULL AND email = 'ana.reyes@example.com' LIMIT 1");
+$admin->get('admin/inquiries.php');
+test('inquiries: each open inquiry has a "Write a reply" form', $admin->has('name="reply"') && $admin->has('Write a reply'));
+$replyBefore = q("SELECT reply FROM inquiries WHERE id = ?", "i", [$juanInq]);
+$admin->post('admin/inquiries.php', ['action' => 'reply', 'id' => $juanInq, 'reply' => '   '])->follow();
+test('inquiries: an empty reply is refused (nothing changes)',
+    $admin->has('Write a reply first') && q("SELECT reply FROM inquiries WHERE id = ?", "i", [$juanInq]) === $replyBefore);
+$replyText = 'QA reply: yes, 20 more chairs are free that day.';
+$admin->post('admin/inquiries.php', ['action' => 'reply', 'id' => $juanInq, 'reply' => $replyText]);
+$saved = db_one($conn, "SELECT reply, status, replied_by, replied_at FROM inquiries WHERE id = ?", "i", [$juanInq]);
+test('inquiries: reply saved, marked replied, who and when recorded',
+    $saved && $saved['reply'] === $replyText && $saved['status'] === 'replied' && (int) $saved['replied_by'] === 1 && $saved['replied_at']);
+$juan->get('account.php');
+test('customer sees the reply under My account > Your messages', $juan->has('Reply from us') && $juan->has($replyText));
+test('the reply is emailed to the customer (local mail log)',
+    is_file($mailLogPath) && str_contains((string) file_get_contents($mailLogPath), $replyText));
+$admin->post('admin/inquiries.php', ['action' => 'reply', 'id' => $guestInq, 'reply' => 'QA reply to a guest']);
+test('inquiries: a guest (no account) can be replied to by email', q("SELECT status FROM inquiries WHERE id = ?", "i", [$guestInq]) === 'replied');
+$g->post('contact.php', ['email' => 'juan@example.com', 'phone' => '0917 123 4567', 'eventDate' => day(25), 'message' => 'Sent before logging in (QA)'] + $contact);
+db_exec($conn, "UPDATE inquiries SET user_id = NULL WHERE inquiry = 'Sent before logging in (QA)'");
+$juan->get('account.php');
+test('My account also lists messages sent from Contact before logging in (same email)', $juan->has('Sent before logging in (QA)'));
+$juan->post('admin/inquiries.php', ['action' => 'reply', 'id' => $juanInq, 'reply' => 'hijack']);
+test('a customer cannot post replies', $juan->status === 403 && q("SELECT reply FROM inquiries WHERE id = ?", "i", [$juanInq]) === $replyText);
+
+// QA 3. Where to confirm / complete a booking.
+$pendingRow = db_one($conn, "SELECT id, reference FROM bookings WHERE status = 'pending' ORDER BY id LIMIT 1");
+$futureConfirmed = db_one($conn, "SELECT id, event_date FROM bookings WHERE status = 'confirmed' AND event_date > CURDATE() ORDER BY id LIMIT 1");
+$admin->get('admin/bookings.php');
+test('bookings list: a "Next step" column, "Review & confirm" for pending bookings',
+    $admin->has('<th>Next step</th>') && $admin->has('booking.php?id=' . (int) $pendingRow['id'] . '#status">Review &amp; confirm'));
+$admin->get('admin/booking.php?id=' . (int) $pendingRow['id']);
+test('booking page: "Next step" explains what to do, next to the Confirm button',
+    $admin->has('Next step') && $admin->has('waiting for you') && $admin->has('value="confirmed"'));
+if ($futureConfirmed) {
+    $admin->get('admin/booking.php?id=' . (int) $futureConfirmed['id']);
+    test('confirmed, event still ahead: says from which date it can be marked completed',
+        $admin->has('on or after the event date') && $admin->has('id="status-wait"') && $admin->has('aria-describedby="status-wait"'));
+}
+
+// QA 4. Several payment proofs: all listed, each reviewed on its own, any order.
+// Earlier sections change Maria's password and lock her out on purpose, so
+// give her a known password and a clean slate first.
+db_exec($conn, "UPDATE users SET password = ?, is_active = 1 WHERE id = 3", "s", [password_hash('qa-maria-1', PASSWORD_DEFAULT)]);
+db_exec($conn, "DELETE FROM login_attempts WHERE email = 'maria@example.com'");
+$mariaB = new Browser($base);
+$mariaB->login('maria@example.com', 'qa-maria-1');
+test('setup: Maria can log in', str_contains($mariaB->location, 'account.php'));
+$mb = null;
+foreach (db_all($conn, "SELECT id, reference FROM bookings WHERE user_id = 3 AND status IN ('pending','confirmed') ORDER BY id") as $row) {
+    if ($balanceOf((int) $row['id']) >= 3000) { $mb = $row; break; }
+}
+test('setup: Maria has a booking with a balance', $mb !== null);
+$waitingFor = fn (int $bid) => (int) q("SELECT COUNT(*) FROM payment_proofs WHERE booking_id = ? AND status = 'pending'", "i", [$bid]);
+for ($i = $waitingFor((int) $mb['id']); $i < MAX_PENDING_PROOFS; $i++) {
+    $mariaB->post('booking.php?ref=' . urlencode($mb['reference']), [
+        'action' => 'proof', 'amount' => '500', 'method' => 'gcash', 'paid_on' => today(),
+        'reference_no' => 'QA-' . $i, 'proof_note' => "QA proof $i",
+    ], ['screenshot' => [$png, 'image/png', "qa-$i.png"]]);
+}
+$admin->get('admin/booking.php?id=' . (int) $mb['id']);
+test('admin sees every waiting proof (' . MAX_PENDING_PROOFS . '), each with its own Accept / Reject',
+    $waitingFor((int) $mb['id']) === MAX_PENDING_PROOFS
+    && substr_count($admin->body, 'value="proof_accept"') === MAX_PENDING_PROOFS
+    && substr_count($admin->body, 'value="proof_reject"') === MAX_PENDING_PROOFS
+    && $admin->has('check them in any order'));
+$newest = (int) q("SELECT MAX(id) FROM payment_proofs WHERE booking_id = ? AND status = 'pending'", "i", [(int) $mb['id']]);
+$admin->post('admin/booking.php?id=' . (int) $mb['id'], ['action' => 'proof_accept', 'proof_id' => $newest, 'amount' => '500', 'review_note' => '']);
+test('the newest proof can be accepted first; the others stay waiting',
+    q("SELECT status FROM payment_proofs WHERE id = ?", "i", [$newest]) === 'accepted' && $waitingFor((int) $mb['id']) === MAX_PENDING_PROOFS - 1);
+$admin->get('admin/index.php');
+test('dashboard links each waiting proof straight to it', $admin->has('#proof-'));
+
+// QA 5. "Booking for": type a name or email instead of scrolling a long list.
+$admin->get('book.php');
+test('Book (admin): searchable "Booking for" box with the customers as suggestions',
+    $admin->has('list="customerList"') && $admin->has('<datalist id="customerList">') && $admin->has('Maria Santos &lt;maria@example.com&gt;'));
+$adminBooking = fn (string $lookup, int $n) => $admin->post('book.php', array_merge($form, ['customer_lookup' => $lookup, 'event_type' => 'Reunion', 'event_date' => first_non_sunday($n), 'items' => [1 => 5]]));
+$countFor = fn (int $uid) => (int) q("SELECT COUNT(*) FROM bookings WHERE user_id = ?", "i", [$uid]);
+$m0 = $countFor(3);
+$adminBooking('Maria Santos <maria@example.com>', 50);
+test('picked from the suggestions ("Name <email>"): booked for that customer', $countFor(3) === $m0 + 1);
+$adminBooking('maria@example.com', 52);
+test('typing just the email works', $countFor(3) === $m0 + 2);
+$adminBooking('Maria Santos', 54);
+test('typing the full name works (when only one customer has it)', $countFor(3) === $m0 + 3);
+$a0 = $countFor(1);
+$adminBooking('Nobody Here', 56);
+test('an unknown name is refused with a clear message, nothing booked', $admin->has('No customer account matches') && $countFor(1) === $a0 && $countFor(3) === $m0 + 3);
+$admin->get('book.php?customer=3');
+test('book.php?customer=ID starts with that customer filled in',
+    (bool) preg_match('/id="customer_lookup"[^>]*value="Maria Santos &lt;maria@example.com&gt;"/', $admin->body));
+
+// QA 6. Blocking a date that already has a booking.
+$busy = db_one($conn, "SELECT id, reference, event_date FROM bookings WHERE status IN ('pending','confirmed') AND event_date > CURDATE() AND event_date NOT IN (SELECT blocked_date FROM blocked_dates) ORDER BY event_date LIMIT 1");
+$admin->get('admin/calendar.php?day=' . $busy['event_date']);
+test('day plan: "Block this date" warns first when bookings are on that day', $admin->has('data-confirm="Block ') && $admin->has('stay scheduled'));
+$admin->post('admin/calendar.php', ['action' => 'block', 'date' => $busy['event_date'], 'reason' => 'QA emergency']);
+test('after blocking, the admin is taken to that day\'s plan', str_contains($admin->location, 'day=' . $busy['event_date']));
+$admin->follow();
+test('day plan lists the bookings that are still scheduled and what to do',
+    $admin->has('This date is blocked, but') && $admin->has($busy['reference']) && $admin->has('move it to another date'));
+$admin->get('admin/booking.php?id=' . (int) $busy['id']);
+test('the booking page warns that its date is now blocked', $admin->has('is blocked</strong> (QA emergency)'));
+test('the booking itself is unchanged (still active)', in_array(q("SELECT status FROM bookings WHERE id = ?", "i", [(int) $busy['id']]), ['pending', 'confirmed'], true));
+$admin->post('admin/calendar.php', ['action' => 'unblock', 'date' => $busy['event_date']]);
+
+// QA 7. Guest count: what's typed is what's saved; edits say what changed.
+$juan->get('book.php');
+test('guests box is digits-only text (inputmode numeric), not a number spinner',
+    (bool) preg_match('/<input type="text" id="guest_count"[^>]*inputmode="numeric"/', $juan->body) && $juan->has('id="summaryGuests"'));
+$gd = first_non_sunday(60);
+$juan->post('book.php', array_merge($form, ['guest_count' => '100', 'event_date' => $gd, 'items' => [1 => 10]]));
+$gb = db_one($conn, "SELECT id, reference, guest_count FROM bookings WHERE user_id = 2 AND event_date = ? ORDER BY id DESC LIMIT 1", "s", [$gd]);
+test('100 guests typed = 100 guests saved', $gb && (int) $gb['guest_count'] === 100);
+$juan->post('book.php?edit=' . $gb['reference'], array_merge($form, ['guest_count' => '100', 'event_date' => $gd, 'items' => [1 => 10]]));
+test('saving an edit without changes keeps 100, and the timeline doesn\'t claim a guest change',
+    (int) q("SELECT guest_count FROM bookings WHERE id = ?", "i", [(int) $gb['id']]) === 100
+    && !str_contains((string) q("SELECT note FROM booking_logs WHERE booking_id = ? ORDER BY id DESC LIMIT 1", "i", [(int) $gb['id']]), 'guests'));
+$juan->post('book.php?edit=' . $gb['reference'], array_merge($form, ['guest_count' => '120', 'event_date' => $gd, 'items' => [1 => 10]]));
+test('changing guests is saved and the timeline says "guests 100 → 120"',
+    (int) q("SELECT guest_count FROM bookings WHERE id = ?", "i", [(int) $gb['id']]) === 120
+    && str_contains((string) q("SELECT note FROM booking_logs WHERE booking_id = ? ORDER BY id DESC LIMIT 1", "i", [(int) $gb['id']]), 'guests 100 → 120'));
+$juan->post('book.php?edit=' . $gb['reference'], array_merge($form, ['guest_count' => '100abc', 'event_date' => $gd, 'items' => [1 => 10]]));
+test('"100abc" is refused, not quietly saved as 100',
+    $juan->has('number of guests') && (int) q("SELECT guest_count FROM bookings WHERE id = ?", "i", [(int) $gb['id']]) === 120);
 
 // Restore local dev mail.log to its pre-test state.
 if ($mailLogExisted) {

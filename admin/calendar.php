@@ -17,7 +17,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             [$date, $reason, current_user_id()]
         );
         $existing = count_active_bookings($conn, $date);
-        flash('success', fmt_date($date) . ' blocked for new bookings and appointments.' . ($existing ? " Note: $existing existing booking(s) on that date are not affected." : ''));
+        flash('success', fmt_date($date) . ' blocked for new bookings and appointments.');
+        if ($existing) {
+            // Bookings already on that date stay scheduled: open the day plan,
+            // which lists them with what to do next.
+            redirect('admin/calendar.php?' . http_build_query(['month' => substr($date, 0, 7), 'day' => $date]) . '#day-plan');
+        }
     }
     if (post_str('action') === 'unblock' && $date) {
         db_exec($conn, "DELETE FROM blocked_dates WHERE blocked_date = ?", "s", [$date]);
@@ -186,11 +191,30 @@ require __DIR__ . '/../includes/admin-nav.php';
             <?php elseif ($day >= today()): ?>
               <input type="hidden" name="action" value="block" />
               <input type="text" name="reason" placeholder="Reason (optional)" maxlength="255" />
-              <button class="btn-ghost">Block this date</button>
+              <?php $activeThatDay = count(array_filter($dayBookings, fn ($b) => in_array($b['status'], ['pending', 'confirmed'], true))); ?>
+              <button class="btn-ghost"<?php if ($activeThatDay): ?> data-confirm="Block <?php echo e(fmt_date($day)); ?>? This stops NEW bookings and appointments only. The <?php echo $activeThatDay; ?> booking(s) already on this date stay scheduled: you would need to move or cancel them yourself."<?php endif; ?>>Block this date</button>
             <?php endif; ?>
           </form>
         </div>
       </div>
+
+      <?php
+      // A blocked date that still has bookings: blocking only stops NEW
+      // bookings and appointments, so say so and list what needs handling.
+      $stillScheduled = isset($blocked[$day]) ? array_filter($dayBookings, fn ($b) => in_array($b['status'], ['pending', 'confirmed'], true)) : [];
+      ?>
+      <?php if ($stillScheduled): ?>
+        <div class="notice notice--warn blocked-bookings">
+          <strong>This date is blocked, but <?php echo count($stillScheduled); ?> booking<?php echo count($stillScheduled) === 1 ? ' is' : 's are'; ?> still scheduled.</strong>
+          Blocking only stops new bookings and appointments; bookings already made stay as they are.
+          Contact each customer, then open the booking to move it to another date (<em>Schedule &amp; venue</em>) or cancel it.
+          <ul class="plain-list">
+            <?php foreach ($stillScheduled as $b): ?>
+              <li><a href="booking.php?id=<?php echo (int) $b['id']; ?>"><?php echo e($b['reference']); ?></a> — <?php echo e($b['event_type']); ?> for <?php echo e($b['full_name']); ?> (<?php echo e($b['phone']); ?>) <?php echo status_badge($b['status']); ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
 
       <div class="detail-grid">
         <div>

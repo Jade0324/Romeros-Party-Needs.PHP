@@ -339,10 +339,14 @@ CREATE TABLE inquiries (
   phone       VARCHAR(30)  NULL,
   event_date  DATE NULL,
   inquiry     TEXT NOT NULL,
+  reply       TEXT NULL,                 -- the admin's answer, shown under My account
+  replied_at  DATETIME NULL,
+  replied_by  INT UNSIGNED NULL,
   status      ENUM('new','replied','closed') NOT NULL DEFAULT 'new',
   created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_inq_status (status, created_at),
-  CONSTRAINT fk_inq_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  CONSTRAINT fk_inq_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_inq_replier FOREIGN KEY (replied_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 
@@ -456,6 +460,7 @@ INSERT INTO appointments (user_id, booking_id, purpose, appointment_date, appoin
 (3, 2, 'Planning consultation',     DATE_ADD(CURDATE(), INTERVAL 5 + (DAYOFWEEK(DATE_ADD(CURDATE(), INTERVAL 5 DAY)) = 1) DAY), '10:30', 'Discuss reception layout.', 'scheduled'),
 (2, 1, 'Ocular / venue inspection', DATE_ADD(CURDATE(), INTERVAL 4 + (DAYOFWEEK(DATE_ADD(CURDATE(), INTERVAL 4 DAY)) = 1) DAY), '09:00', 'Check where the tent will go.', 'scheduled');
 
-INSERT INTO inquiries (user_id, name, email, phone, event_date, inquiry, status) VALUES
-(NULL, 'Ana Reyes', 'ana.reyes@example.com', '0920 555 1234', DATE_ADD(CURDATE(), INTERVAL 40 DAY), 'Do you deliver to Batangas City? Around 150 guests for a reunion.', 'new'),
-(2,    'Juan Dela Cruz', 'juan@example.com', '0917 123 4567', NULL, 'Can I add 20 more chairs to my birthday booking?', 'replied');
+INSERT INTO inquiries (user_id, name, email, phone, event_date, inquiry, reply, replied_at, replied_by, status) VALUES
+(NULL, 'Ana Reyes', 'ana.reyes@example.com', '0920 555 1234', DATE_ADD(CURDATE(), INTERVAL 40 DAY), 'Do you deliver to Batangas City? Around 150 guests for a reunion.', NULL, NULL, NULL, 'new'),
+(2,    'Juan Dela Cruz', 'juan@example.com', '0917 123 4567', NULL, 'Can I add 20 more chairs to my birthday booking?',
+        'Yes, there are enough chairs free on your date. Open your booking and use Edit booking to add them.', NOW(), 1, 'replied');

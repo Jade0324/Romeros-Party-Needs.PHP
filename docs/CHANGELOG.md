@@ -4,7 +4,7 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
-## v1.4 — Hardening, operations, settings & design pass (Dec 3, 2026)
+## v1.4 — Hardening, operations, settings, design pass & QA round 1 (Dec 3–5, 2026)
 
 Branch: `romerojohndavidbranch` · Shared release developed alongside Claude (`AGENTS.md`).
 
@@ -33,6 +33,30 @@ Branch: `romerojohndavidbranch` · Shared release developed alongside Claude (`A
 * Migration `db_setup/migrations/006_event_packages.sql` adds `packages`, `package_items`, and `package_services` (with 3 demo presets seeded in `db.sql` / `db-live.sql`: *Birthday Essentials*, *Debut Celebration*, *Garden Wedding*).
 * `db.sql`, `db-live.sql`, `clear-demo-data.sql` and `admin/system.php` updated (20 tables, 5 performance indexes).
 * Added automated test section *"Hardening, voids, returns, settings & password reset (v1.4, Gemini)"* in `tests/run-tests.php` (**207** checks total with GD; 35 new v1.4 checks).
+
+### Design pass (Claude)
+
+* **Phones:** admin tables with 5+ columns (Bookings, Customers, Inventory, Appointments, dashboard schedule, return check) turn into one card per row with the column names as labels (`script.js` adds `data-label`; without JS they scroll). Item lists (Qty / Price / Subtotal) hide the unit price so the subtotals and Total stay on screen. Admin filter rows stack neatly; the calendar's "1/4" count sits under the day number.
+* **Print:** the admin bar never prints; with a day open on the Calendar, only the day plan, truck load list and service teams print (Gemini's *Print day plan* button).
+* **Details:** square report bars; the Services rental grid handles 5+ categories; booking-form steps numbered "01–04" like Home; arrow cue on the account shortcut cards; all 12 admin tabs fit one row at 1200px+; `.time-row` fields line up when a label wraps; small notes in panel headings use the body font; dates in panel headings use lining figures.
+* **Tests:** the test runner's restore now also drops tables the backup didn't have (a newer `db.sql` used to leave empty tables behind).
+
+### QA round 1: the group's testing notes (Claude, Dec 5)
+
+Each note from the QA document, what was wrong, and what changed. All covered by the new test section *"QA round 1"* (30 checks).
+
+| # | QA note | Cause | Fix |
+|---|---|---|---|
+| 1 | Contact: a past event date and letters in the phone number were accepted | No date or phone rule on the contact form | Date picker starts at today and the server refuses past dates; the phone field drops letters as you type and the server checks it. One shared rule, `valid_phone()` / `PHONE_PATTERN` (7–15 digits, spaces, dashes, brackets, leading +), now used by Contact, Sign up, My account and Admin → Accounts |
+| 2 | Inquiry marked "Replied": where does the customer see the reply? | "Replied" was only a status; there was nowhere to write the reply | Admin → Inquiries has a **Write a reply** box. The reply is saved (migration **007**), emailed to the sender, and shown under **My account → Your messages**, including messages sent from Contact before the customer logged in (same email). *Mark replied (answered elsewhere)* stays for phone / Messenger answers |
+| 3 | How is a booking confirmed, or marked Completed? | The buttons were on the booking page, unlabelled; *Mark completed* was greyed out before the event date with only a hover tooltip | A **Next step** bar on each booking says what it's waiting for and when (e.g. "You can mark it completed on or after the event date, December 11"). The Bookings list has a **Next step** column (*Review & confirm*, *Check 1 payment proof*, *Mark completed*, *Complete after Dec 11*) and a one-line hint |
+| 4 | Only one payment proof shows; must the first be confirmed before the next? | Not a bug: every waiting proof is listed with its own Accept / Reject. Tested with 3 waiting proofs, accepting the newest first | The booking page now says "check them in any order"; the dashboard links each proof directly and says how many more are waiting |
+| 5 | Choosing the customer from a long dropdown | A plain `<select>` of every account | **Booking for** is a search box: type part of a name or email and pick from the suggestions, or type the email. Unknown names get a clear message. *Admin → Customers* has a **+ New booking** link per customer (`book.php?customer=ID`) |
+| 6 | What happens to a booking on a date that gets blocked? | Blocking only stops new bookings; existing ones stay. That was said in a message that faded after 6 seconds | Blocking a day that has bookings asks first; afterwards the admin lands on that day's plan, which lists the bookings still scheduled and what to do (contact, move, or cancel). The booking page shows the same warning |
+| 7 | Entered 100 guests, saved 96, then 99, then 100 | The server saves exactly what the browser sends (tested). The guests box was a number spinner: with the cursor in it, scrolling the page with the arrow keys, touchpad or wheel (in browsers that do this) nudges the number down | Guests is now a digits-only text box (`inputmode="numeric"`), which arrow keys and scrolling can't change (the GOV.UK design system's advice for counts). The booking summary shows "100 guests" before you submit; "100abc" is refused instead of read as 100; the timeline records what changed ("guests 100 → 120", times, venue). Rental quantity boxes also stop reacting to the wheel. Same changes on the admin's *Schedule & venue* form |
+
+* **Database:** `db_setup/migrations/007_inquiry_replies.sql` adds `inquiries.reply`, `replied_at`, `replied_by` (nullable; no rows changed). `db.sql` / `db-live.sql` updated; `admin/system.php` checks the new column. Applied to the local database with `tests/apply-migration.php` (backup first), along with 005 and 006.
+* **Verified:** `C:\xampp\php\php.exe -d extension=gd tests\run-tests.php --reset`: **244 of 244 passed**, data restored afterwards. Screenshots on demo data (desktop 1366px and phone 390px) of every changed screen.
 
 ---
 

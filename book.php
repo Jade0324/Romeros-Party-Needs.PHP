@@ -8,8 +8,15 @@ $errors = [];
 
 // Admins can take bookings for walk-in / phone customers.
 $customers = is_admin()
-    ? db_all($conn, "SELECT id, full_name, email FROM users WHERE role = 'customer' ORDER BY full_name")
+    ? db_all($conn, "SELECT id, full_name, email FROM users WHERE role = 'customer' AND is_active = 1 ORDER BY full_name")
     : [];
+// What the admin typed in "Booking for" (kept after an error). book.php?customer=ID
+// (from an admin page) starts it filled in with that customer.
+$customerLookup = '';
+if (is_admin() && !empty($_GET['customer'])) {
+    $pre = db_one($conn, "SELECT full_name, email FROM users WHERE id = ? AND role = 'customer'", "i", [(int) $_GET['customer']]);
+    if ($pre) $customerLookup = $pre['full_name'] . ' <' . $pre['email'] . '>';
+}
 
 // ---- Edit mode: book.php?edit=RPN-XXXXXX -----------------------------------
 // Customers can change their own booking while it's still pending; admins can
@@ -50,7 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $eventType = post_str('event_type');
     $eventDate = clean_date(post_str('event_date'));
-    $guestCount = (int) ($_POST['guest_count'] ?? 0);
+    // Whole number only ("100"); "100abc" or "1e2" is refused, not quietly read as 100.
+    $guestRaw = post_str('guest_count');
+    $guestCount = ctype_digit($guestRaw) ? (int) $guestRaw : 0;
     $venue = post_str('venue_address');
     $setupTime = clean_time(post_str('setup_time'));
     $startTime = clean_time(post_str('event_start'));
@@ -64,6 +73,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $bookFor = (int) $_POST['customer_id'];
         if (!db_value($conn, "SELECT COUNT(*) FROM users WHERE id = ?", "i", [$bookFor])) {
             $errors[] = 'Please choose a valid customer.';
+        }
+    } elseif (is_admin() && post_str('customer_lookup') !== '') {
+        // Typed or picked in the "Booking for" search box.
+        $customerLookup = post_str('customer_lookup');
+        $found = find_customer_account($conn, $customerLookup);
+        if (isset($found['id'])) {
+            $bookFor = $found['id'];
+        } else {
+            $errors[] = $found['error'];
         }
     }
 
@@ -227,6 +245,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($editing) {
                     $note = ((int) $editing['user_id'] === current_user_id() ? 'Booking edited by customer' : 'Booking edited by admin')
                         . ($eventDate !== $editing['event_date'] ? ' — moved from ' . fmt_date($editing['event_date']) . ' to ' . fmt_date($eventDate) : '')
+                        . ($guestCount !== (int) $editing['guest_count'] ? '; guests ' . (int) $editing['guest_count'] . ' → ' . $guestCount : '')
+                        . (substr((string) $editing['setup_time'], 0, 5) !== substr((string) $setupTime, 0, 5) ? '; setup ' . fmt_time($editing['setup_time']) . ' → ' . fmt_time($setupTime) : '')
+                        . (substr((string) $editing['event_start'], 0, 5) !== substr((string) $startTime, 0, 5) || substr((string) $editing['event_end'], 0, 5) !== substr((string) $endTime, 0, 5)
+                            ? '; event time ' . fmt_time($startTime) . '–' . fmt_time($endTime) : '')
+                        . ($venue !== (string) $editing['venue_address'] ? '; venue changed' : '')
                         . (abs($total - (float) $editing['total_amount']) > 0.001 ? '; new total ' . number_format($total, 2) : '');
                     add_booking_log($conn, $bookingId, 'updated', $note, current_user_id());
                 } else {
@@ -416,15 +439,12 @@ require_once 'includes/header.php';
 
           <?php if (is_admin() && !$editing): ?>
             <div class="form-row">
-              <label for="customer_id">Booking for <span class="label-hint">(admin: pick a customer, or leave blank to book under your account)</span></label>
-              <select id="customer_id" name="customer_id">
-                <option value="">— My own account —</option>
-                <?php foreach ($customers as $c): ?>
-                  <option value="<?php echo (int) $c['id']; ?>" <?php echo (int) ($_POST['customer_id'] ?? 0) === (int) $c['id'] ? 'selected' : ''; ?>>
-                    <?php echo e($c['full_name'] . ' (' . $c['email'] . ')'); ?>
-                  </option>
-                <?php endforeach; ?>
-              </select>
+              <label for="customer_lookup">Booking for <span class="label-hint">(admin: type a customer's name or email and pick them from the list; leave blank to book under your own account)</span></label>
+              <input type="text" id="customer_lookup" name="customer_lookup" list="customerList" autocomplete="off" maxlength="200" placeholder="e.g. Juan, or juan@example.com" value="<?php echo e($customerLookup); ?>" />
+              <datalist id="customerList">
+                <?php foreach ($customers as $c): ?><option value="<?php echo e($c['full_name'] . ' <' . $c['email'] . '>'); ?>"></option><?php endforeach; ?>
+              </datalist>
+              <span class="label-hint">No account yet? <a href="<?php echo url('admin/users.php'); ?>">Create the customer's account</a> first, then book for them here.</span>
             </div>
           <?php endif; ?>
 
@@ -460,7 +480,7 @@ require_once 'includes/header.php';
               </div>
               <div class="form-row">
                 <label for="guest_count">Number of guests</label>
-                <input type="number" id="guest_count" name="guest_count" min="1" max="2000" required value="<?php echo old('guest_count'); ?>" />
+                <input type="text" id="guest_count" name="guest_count" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required value="<?php echo old('guest_count'); ?>" />
                 <span class="label-hint" id="guestHint"></span>
                 <button type="button" class="link-btn guest-suggest-btn" id="suggestFromGuests" hidden>Fill suggested chairs &amp; tables</button>
               </div>
@@ -558,6 +578,7 @@ require_once 'includes/header.php';
         <div class="panel summary-panel">
           <h2 class="panel-title">Your booking</h2>
           <p class="summary-date" id="summaryDate">No date selected</p>
+          <p class="summary-guests" id="summaryGuests" hidden></p>
           <ul class="summary-lines" id="summaryLines">
             <li class="summary-empty">Nothing added yet.</li>
           </ul>

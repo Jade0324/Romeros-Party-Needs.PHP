@@ -30,8 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['contact_submit'])) {
         $formError = "One of your fields is too long. Please shorten it and try again.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $formError = "That email address doesn't look valid.";
+    } elseif ($phone !== '' && !valid_phone($phone)) {
+        $formError = "Please enter your phone number using numbers only, e.g. 0917 123 4567.";
     } elseif (!$eventDate) {
         $formError = "That event date doesn't look valid.";
+    } elseif ($eventDate < today()) {
+        $formError = "That event date has already passed. Please pick today or a later date.";
     } else {
         // Link the inquiry to the account if they're logged in, so the
         // admin can see it next to that customer's bookings.

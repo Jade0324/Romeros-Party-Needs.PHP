@@ -3889,3 +3889,65 @@ input[type="file"]::file-selector-button:hover {
   letter-spacing: 0;
   margin-left: 0.35rem;
 }
+
+/* ---------- QA round 1 (Claude) ------------------------------------------ */
+
+/* Admin booking: the status bar says what the booking is waiting for. */
+.status-actions { border-left: 3px solid var(--gold); }
+.status-next { flex: 1 1 100%; }
+.status-next p { margin: 0.2rem 0 0; color: rgba(22, 21, 19, 0.75); }
+.status-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Book form summary: the guest count, so it's checked before sending. */
+.summary-guests {
+  margin: -0.35rem 0 0.9rem;
+  font-size: 0.88rem;
+  color: rgba(22, 21, 19, 0.65);
+}
+
+/* Bookings list: the one action each booking is waiting for. */
+.next-step { font-size: 0.86rem; min-width: 8.5rem; }
+/* Keep "RPN-2X5R8N" and "Dec 11, 2026" on one line each. */
+.bookings-table td:first-child,
+.bookings-table td:nth-child(2) { white-space: nowrap; }
+.next-step a:not(.muted) { color: var(--gold-ink); font-weight: 500; }
+.list-hint { margin: -0.4rem 0 1rem; }
+
+/* A warning that needs action (blocked date that still has bookings). */
+.notice--warn {
+  background: #f8ecea;
+  border-left-color: var(--wine);
+}
+.blocked-bookings .plain-list { margin: 0.6rem 0 0; }
+.blocked-bookings .plain-list li { padding: 0.3rem 0; }
+
+/* Inquiry replies: the admin's answer under the customer's message (admin
+   Inquiries and the customer's "Your messages"). */
+.inquiry-reply {
+  margin: 0.6rem 0 0.25rem;
+  padding: 0.6rem 0.85rem;
+  background: var(--ivory);
+  border-left: 3px solid var(--gold);
+}
+.inquiry-reply p { margin: 0.2rem 0 0; font-size: 0.94rem; line-height: 1.55; }
+.inquiry-reply-label {
+  font-size: 0.64rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-ink);
+}
+.inquiry-reply-form { margin-top: 0.6rem; }
+.inquiry-reply-form > summary { cursor: pointer; display: inline-block; }
+.inquiry-reply-form textarea {
+  width: 100%;
+  border: 1px solid rgba(22, 21, 19, 0.25);
+  border-radius: 0;
+  padding: 0.5rem 0.65rem;
+  background: var(--paper);
+  font-family: var(--font-body);
+  font-size: 0.94rem;
+}
+
+/* Dates in panel headings ("Day plan — December 11") read as numbers, not "II". */
+.panel-title { font-variant-numeric: lining-nums; }

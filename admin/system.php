@@ -37,7 +37,7 @@ $required = [
     'services' => [], 'packages' => [], 'package_items' => [], 'package_services' => [],
     'blocked_dates' => [], 'bookings' => [], 'booking_items' => [], 'booking_services' => [],
     'payments' => ['voided_at', 'void_reason'], 'booking_returns' => [], 'booking_logs' => [], 'appointments' => [],
-    'inquiries' => ['user_id', 'status'], 'payment_proofs' => ['review_note', 'payment_id'],
+    'inquiries' => ['user_id', 'status', 'reply'], 'payment_proofs' => ['review_note', 'payment_id'],
 ];
 $tables = array_column(db_all($conn, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"), 'TABLE_NAME');
 $missingTables = array_diff(array_keys($required), $tables);

@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signup_submit'])) {
         $signupError = "Name or email is too long.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $signupError = "That email address doesn't look valid.";
-    } elseif (!preg_match('/^[0-9+()\s-]{7,20}$/', $phone)) {
+    } elseif (!valid_phone($phone)) {
         $signupError = "Please enter a valid phone number.";
     } elseif (strlen($password) < 6) {
         $signupError = "Password must be at least 6 characters.";

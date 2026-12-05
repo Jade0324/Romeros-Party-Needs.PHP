@@ -213,6 +213,8 @@ $(function () {
       guests > 0 ? "Tip: " + guests + " guests usually need " + guests + " chairs and " + Math.ceil(guests / 10) + " round tables." : ""
     );
     $suggestBtn.prop("hidden", !(guests > 0 && guests <= 2000));
+    // Show the count in the summary so it's checked before submitting.
+    $("#summaryGuests").text(guests > 0 ? guests + (guests === 1 ? " guest" : " guests") : "").prop("hidden", !(guests > 0));
   }).trigger("input");
 
   $suggestBtn.on("click", function () {

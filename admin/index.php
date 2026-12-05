@@ -143,13 +143,14 @@ require __DIR__ . '/../includes/admin-nav.php';
           <ul class="plain-list">
             <?php foreach ($waitingProofs as $wp): ?>
               <li>
-                <a href="booking.php?id=<?php echo (int) $wp['bid']; ?>#proofs"><?php echo e($wp['reference']); ?></a> —
+                <a href="booking.php?id=<?php echo (int) $wp['bid']; ?>#proof-<?php echo (int) $wp['id']; ?>"><?php echo e($wp['reference']); ?></a> —
                 <strong><?php echo peso($wp['amount']); ?></strong> <?php echo e(PAYMENT_METHODS[$wp['method']] ?? $wp['method']); ?><br />
                 <span class="muted small"><?php echo e($wp['full_name']); ?> · sent <?php echo fmt_date($wp['created_at'], 'M j, g:i A'); ?></span>
               </li>
             <?php endforeach; ?>
           </ul>
-          <a class="small" href="bookings.php?view=proofs">All bookings with proofs &rarr;</a>
+          <?php if ($stats['proofs'] > count($waitingProofs)): ?><p class="small muted">and <?php echo $stats['proofs'] - count($waitingProofs); ?> more waiting.</p><?php endif; ?>
+          <a class="small" href="bookings.php?view=proofs">All bookings with proofs to check &rarr;</a>
         </div>
       <?php endif; ?>
 

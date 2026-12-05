@@ -74,14 +74,15 @@ require_once 'includes/header.php';
     </div>
 
     <div class="form-row">
-      <label for="phone">Phone</label>
-      <input type="tel" id="phone" name="phone" value="<?php echo old('phone', $prefill['phone']); ?>" />
+      <label for="phone">Phone <span class="label-hint">(optional)</span></label>
+      <input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel" maxlength="20" pattern="<?php echo PHONE_PATTERN; ?>" placeholder="0917 123 4567" value="<?php echo old('phone', $prefill['phone']); ?>" />
+      <span class="field-error" data-for="phone">Use numbers only, e.g. 0917 123 4567.</span>
     </div>
 
     <div class="form-row">
       <label for="eventDate">Event date</label>
-      <input type="date" id="eventDate" name="eventDate" required value="<?php echo old('eventDate'); ?>" />
-      <span class="field-error" data-for="eventDate">Please select your event date.</span>
+      <input type="date" id="eventDate" name="eventDate" required min="<?php echo today(); ?>" value="<?php echo old('eventDate'); ?>" />
+      <span class="field-error" data-for="eventDate">Please pick your event date (today or later).</span>
     </div>
 
     <div class="form-row">

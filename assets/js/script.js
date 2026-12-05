@@ -124,6 +124,38 @@ $(document).ready(function () {
   // feedback for the user.
   // ------------------------------------------------------------------------
   var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  // Same rule as valid_phone() in includes/functions.php: 7-15 digits, with
+  // optional spaces, dashes, brackets and a leading +.
+  function isPhone(value) {
+    var digits = value.replace(/\D/g, "").length;
+    return /^\+?[0-9()\s-]{7,20}$/.test(value) && digits >= 7 && digits <= 15;
+  }
+
+  // Phone fields only take digits and + ( ) - and spaces: anything else
+  // (letters, symbols) is dropped as it's typed or pasted.
+  $(document).on("input", "input[type=tel]", function () {
+    var value = this.value;
+    var cleaned = value.replace(/[^0-9+()\s-]/g, "");
+    if (cleaned === value) return;
+    var caret = this.selectionStart - (value.slice(0, this.selectionStart).length - value.slice(0, this.selectionStart).replace(/[^0-9+()\s-]/g, "").length);
+    this.value = cleaned;
+    try { this.setSelectionRange(caret, caret); } catch (err) {}
+  });
+
+  // Count boxes typed as text with inputmode="numeric" (guests): digits only.
+  // They're text, not type="number", on purpose: arrow keys and the mouse
+  // wheel can't nudge 100 guests to 96 while the page is being scrolled.
+  $(document).on("input", "input[inputmode=numeric]", function () {
+    var cleaned = this.value.replace(/\D/g, "");
+    if (cleaned !== this.value) this.value = cleaned;
+  });
+
+  // Number boxes (rental quantities): scrolling the page over a focused box
+  // must not change its value, so the box lets go of focus and the page scrolls.
+  document.addEventListener("wheel", function (e) {
+    var el = document.activeElement;
+    if (el && el.type === "number" && el === e.target) el.blur();
+  }, { passive: true });
 
   $("form.js-validate").each(function () {
     var $form = $(this);
@@ -131,14 +163,22 @@ $(document).ready(function () {
     $form.on("submit", function (e) {
       var isValid = true;
 
-      $form.find("[required]").each(function () {
+      // Required fields, plus phone numbers and dates with a "min" even when
+      // they're optional (an optional field may be empty, but not wrong).
+      $form.find("[required], input[type=tel], input[type=date][min]").each(function () {
         var $field = $(this);
         var value = $.trim($field.val());
         var minLength = parseInt($field.attr("minlength"), 10) || 0;
-        var fieldIsValid = value.length > 0 && value.length >= minLength;
+        var fieldIsValid = $field.prop("required") ? value.length > 0 && value.length >= minLength : true;
 
-        if (fieldIsValid && $field.attr("type") === "email") {
+        if (fieldIsValid && value && $field.attr("type") === "email") {
           fieldIsValid = emailPattern.test(value);
+        }
+        if (fieldIsValid && value && $field.attr("type") === "tel") {
+          fieldIsValid = isPhone(value);
+        }
+        if (fieldIsValid && value && $field.attr("type") === "date" && $field.attr("min")) {
+          fieldIsValid = value >= $field.attr("min"); // YYYY-MM-DD compares as text
         }
         if (fieldIsValid && $field.data("match")) {
           fieldIsValid = value === $($field.data("match")).val();

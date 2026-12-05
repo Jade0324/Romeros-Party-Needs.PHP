@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($uid && !$existing) $formErrors[] = 'That account no longer exists.';
         if ($name === '') $formErrors[] = 'Name is required.';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $formErrors[] = 'Enter a valid email address.';
-        if ($phone !== '' && !preg_match('/^[0-9+()\s-]{7,20}$/', $phone)) $formErrors[] = 'Enter a valid phone number.';
+        if ($phone !== '' && !valid_phone($phone)) $formErrors[] = 'Enter a valid phone number.';
         if (!$uid && strlen($password) < 6) $formErrors[] = 'Set a password of at least 6 characters for the new account.';
         if ($uid && $password !== '' && strlen($password) < 6) $formErrors[] = 'A new password must be at least 6 characters.';
         if (db_value($conn, "SELECT COUNT(*) FROM users WHERE email = ? AND id <> ?", "si", [$email, $uid]) > 0) {
@@ -235,7 +235,7 @@ require __DIR__ . '/../includes/admin-nav.php';
         <input type="hidden" name="id" value="<?php echo (int) $form['id']; ?>" />
         <div class="form-row"><label>Full name</label><input type="text" name="full_name" required maxlength="100" value="<?php echo e($form['full_name']); ?>" /></div>
         <div class="form-row"><label>Email</label><input type="email" name="email" required maxlength="150" value="<?php echo e($form['email']); ?>" /></div>
-        <div class="form-row"><label>Mobile number</label><input type="tel" name="phone" maxlength="30" value="<?php echo e($form['phone']); ?>" /></div>
+        <div class="form-row"><label>Mobile number</label><input type="tel" name="phone" inputmode="tel" maxlength="20" pattern="<?php echo PHONE_PATTERN; ?>" value="<?php echo e($form['phone']); ?>" /></div>
         <div class="form-row">
           <label>Role</label>
           <select name="role" <?php echo $editingSelf ? 'disabled' : ''; ?>>

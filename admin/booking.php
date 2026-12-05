@@ -159,7 +159,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $start = clean_time(post_str('event_start'));
         $end = clean_time(post_str('event_end'));
         $venue = post_str('venue_address');
-        $guests = (int) ($_POST['guest_count'] ?? 0);
+        $guestRaw = post_str('guest_count');
+        $guests = ctype_digit($guestRaw) ? (int) $guestRaw : 0; // "100abc" is refused, not read as 100
 
         if (!in_array($booking['status'], ['pending', 'confirmed'], true)) {
             flash('error', 'Only pending or confirmed bookings can be rescheduled.');
@@ -195,6 +196,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $msg = $newDate !== $live['event_date']
                         ? 'Rescheduled from ' . fmt_date($live['event_date']) . ' to ' . fmt_date($newDate)
                         : 'Event schedule/venue updated';
+                    if ($guests !== (int) $booking['guest_count']) {
+                        $msg .= '; guests ' . (int) $booking['guest_count'] . ' → ' . $guests;
+                    }
                     add_booking_log($conn, $id, 'updated', $msg, $adminId);
                     mysqli_commit($conn);
                     flash('success', $msg . '.');
@@ -248,16 +252,37 @@ require __DIR__ . '/../includes/admin-nav.php';
     </div>
   </div>
 
+  <?php
+  // "Next step": say in plain words what this booking is waiting for, so the
+  // Confirm / Mark completed buttons are easy to find and their timing is clear.
+  $eventReached = $booking['event_date'] <= today();
+  $nextStep = match ($booking['status']) {
+      'pending'   => 'This booking is waiting for you. Check the items, date and venue below, then confirm it (the customer is told) or cancel it.',
+      'confirmed' => $eventReached
+          ? 'The event date has come. Once everything is back from the venue, mark the booking completed.'
+          : 'Confirmed. You can mark it completed on or after the event date, ' . fmt_date($booking['event_date'], 'F j, Y') . '.',
+      'completed' => 'Completed. Nothing more to do here.',
+      'cancelled' => 'Cancelled. Restore it if this was a mistake (only if the items and crew are still free that day).',
+      default     => '',
+  };
+  ?>
   <!-- Status buttons — only the moves that make sense from the current status -->
-  <form method="POST" class="status-actions panel">
+  <form method="POST" class="status-actions panel" id="status">
+    <div class="status-next">
+      <h2 class="panel-subtitle panel-subtitle--flush">Next step</h2>
+      <p class="small"><?php echo e($nextStep); ?></p>
+    </div>
     <?php echo csrf_field(); ?>
     <input type="hidden" name="action" value="status" />
-    <input type="text" name="note" placeholder="Optional note (shown in the customer's timeline)" maxlength="200" />
+    <?php if ($booking['status'] !== 'completed'): ?>
+      <input type="text" name="note" placeholder="Optional note (shown in the customer's timeline)" maxlength="200" />
+    <?php endif; ?>
     <?php if ($booking['status'] === 'pending'): ?>
       <button name="to" value="confirmed" class="btn-primary">Confirm booking</button>
     <?php endif; ?>
     <?php if ($booking['status'] === 'confirmed'): ?>
-      <button name="to" value="completed" class="btn-primary" <?php echo $booking['event_date'] > today() ? 'disabled title="Available on/after the event date"' : ''; ?>>Mark completed</button>
+      <button name="to" value="completed" class="btn-primary" <?php echo $eventReached ? '' : 'disabled aria-describedby="status-wait"'; ?>>Mark completed</button>
+      <?php if (!$eventReached): ?><span class="small muted" id="status-wait">from <?php echo fmt_date($booking['event_date'], 'M j'); ?></span><?php endif; ?>
     <?php endif; ?>
     <?php if ($isActive): ?>
       <button name="to" value="cancelled" class="btn-danger-link" data-confirm="Cancel this booking? Its items and service slots will be released.">Cancel booking</button>
@@ -266,6 +291,16 @@ require __DIR__ . '/../includes/admin-nav.php';
       <button name="to" value="pending" class="btn-ghost">Restore booking</button>
     <?php endif; ?>
   </form>
+
+  <?php
+  // The event date was blocked after this booking was made (e.g. an
+  // emergency): the booking is still on, so say what to do about it.
+  $blockedReason = $isActive ? db_value($conn, "SELECT reason FROM blocked_dates WHERE blocked_date = ?", "s", [$booking['event_date']]) : null;
+  ?>
+  <?php if ($blockedReason !== null && $blockedReason !== false): ?>
+    <p class="notice notice--warn"><strong><?php echo fmt_date($booking['event_date'], 'F j'); ?> is blocked</strong> (<?php echo e($blockedReason); ?>), but this booking is still scheduled.
+      Contact the customer, then move it to another date under <em>Schedule &amp; venue</em> below, or cancel it.</p>
+  <?php endif; ?>
 
   <div class="detail-grid">
     <div class="panel">
@@ -285,7 +320,7 @@ require __DIR__ . '/../includes/admin-nav.php';
         <input type="hidden" name="action" value="schedule" />
         <div class="time-row">
           <div class="form-row"><label>Event date</label><input type="date" name="event_date" value="<?php echo e($booking['event_date']); ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
-          <div class="form-row"><label>Guests</label><input type="number" name="guest_count" min="1" value="<?php echo (int) $booking['guest_count']; ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
+          <div class="form-row"><label>Guests</label><input type="text" name="guest_count" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="<?php echo (int) $booking['guest_count']; ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
         </div>
         <div class="time-row">
           <div class="form-row"><label>Setup</label><input type="time" name="setup_time" value="<?php echo e(substr($booking['setup_time'], 0, 5)); ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
@@ -372,9 +407,10 @@ require __DIR__ . '/../includes/admin-nav.php';
         <h3 class="panel-subtitle" id="proofs">Payment proofs from the customer
           <?php if ($waitingProofs): ?><span class="count-pill"><?php echo count($waitingProofs); ?> to check</span><?php endif; ?>
         </h3>
+        <?php if (count($waitingProofs) > 1): ?><p class="muted small">Each proof has its own Accept and Reject buttons: check them in any order.</p><?php endif; ?>
         <ul class="proof-list">
           <?php foreach ($booking['proofs'] as $pr): ?>
-            <li class="proof-item<?php echo $pr['status'] === 'pending' ? ' is-waiting' : ''; ?>">
+            <li class="proof-item<?php echo $pr['status'] === 'pending' ? ' is-waiting' : ''; ?>" id="proof-<?php echo (int) $pr['id']; ?>">
               <a class="proof-thumb" href="<?php echo url('proof.php?id=' . (int) $pr['id']); ?>" target="_blank" rel="noopener" title="Open full size">
                 <img src="<?php echo url('proof.php?id=' . (int) $pr['id']); ?>" alt="Payment screenshot from the customer" loading="lazy" />
               </a>
