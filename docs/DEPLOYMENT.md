@@ -6,6 +6,8 @@ This guide moves the system from XAMPP on your computer to a real web host, so a
 
 > ⏱ About 30–45 minutes the first time.
 
+> 🌐 **Live site (class project):** https://romerospartyneeds.infinityfreeapp.com · deployed Dec 6, 2026 on **InfinityFree** (free plan) with **FileZilla**, following this guide. Notes marked **InfinityFree** below are what that host needed.
+
 ---
 
 ## Before you start (on your computer)
@@ -28,6 +30,8 @@ This guide moves the system from XAMPP on your computer to a real web host, so a
 
 Sign up with your host and create a website/domain (e.g. `romerospartyneeds.free.nf`). Wait until the host says the site is active.
 
+**InfinityFree:** Client Area → **Create Account** → pick a free subdomain. The account page shows your **username** (`if0_…`) and, under *Show*, your **vPanel password**: the same password is used for FTP and for MySQL.
+
 ## Step 2: Create the MySQL database
 
 In the hosting control panel, open **MySQL Databases** and create one. Write down these five values, because you'll need them in Step 5:
@@ -41,6 +45,8 @@ In the hosting control panel, open **MySQL Databases** and create one. Write dow
 | Port | `3306` |
 
 > The host decides the database name. That's why there's a separate `db-live.sql`: it doesn't try to create its own `romeros_party_db`, which hosts don't allow.
+
+**InfinityFree:** Control Panel → **MySQL Databases** (not your local `localhost/phpmyadmin`). The host name looks like `sql303.infinityfree.com`, never `localhost`; the password is your vPanel password. The **Admin** button next to the database opens the host's phpMyAdmin.
 
 ## Step 3: Import the database
 
@@ -77,16 +83,24 @@ index.php  about.php  services.php  contact.php  book.php  booking.php
 account.php  appointment.php  login.php  signup.php  logout.php  404.php  proof.php
 forgot-password.php  reset-password.php
 .htaccess              ← important (it's a hidden file; enable "show hidden files")
-admin/   api/   assets/   includes/   db_setup/   private-uploads/
+admin/   api/   assets/   includes/   private-uploads/
+db_setup/.htaccess     ← only this file (in a db_setup/ folder); Admin → System checks it
 ```
 
-**Don't upload:** `.git/`, `.vscode/`, `tests/`, `docs/`, `includes/db.local.php` from your computer (you'll make a server version next).
+**Don't upload:** `.git/`, `.vscode/`, `tests/`, `docs/`, the SQL files in `db_setup/` (you imported them in Step 3), `private-uploads/mail.log` (your local email log), `includes/db.local.php` from your computer (you'll make a server version next).
+
+**FileZilla + InfinityFree:**
+1. Quickconnect: host `ftpupload.net`, your `if0_…` username, vPanel password, port `21`.
+2. **Server → Force showing hidden files**, so the `.htaccess` files upload.
+3. Left: open the project folder. Right: double-click **`htdocs`** (the path must read `/htdocs`, not `/`). Delete the host's placeholder files (`index2.html`, *files for your website…*).
+4. **Edit → Settings → Transfers → Maximum simultaneous transfers: 2.** Free FTP drops connections when too many open at once; *GnuTLS error -110* / *421 Timeout* / "Disconnected" just mean "reconnect" (Ctrl+R). After the upload, check **Failed transfers** → *Reset and requeue all*.
+5. Download FileZilla **Client** from `filezilla-project.org/download.php?show_all=1` (the plain installer). The default "sponsored" installer bundles extra software, and Windows Defender blocks it.
 
 > Upload the files directly into `htdocs/` for a link like `https://yoursite.free.nf/`. A subfolder also works (`htdocs/romeros/` → `https://yoursite.free.nf/romeros/`), because the site works out its own address.
 
 ## Step 5: Connect the site to the database
 
-In the File Manager, go into `includes/`, copy `db.local.example.php` to a new file called **`db.local.php`**, and fill in the Step 2 values:
+In the File Manager, go into `includes/`, copy `db.local.example.php` to a new file called **`db.local.php`**, and fill in the Step 2 values. (With FileZilla: write the file in a folder **outside** your project's `includes/`, so your local XAMPP keeps its own settings, then upload it into the server's `htdocs/includes/`. Never commit it.)
 
 ```php
 <?php
@@ -109,6 +123,8 @@ Check that `private-uploads/.htaccess` arrived (hidden file): it stops anyone fr
 Log in as admin and open **Admin → Settings** to fill in your phone, email, address, Facebook link, GCash/bank payment details, and booking rules (or set defaults in `includes/config.php`). Leaving any contact field empty hides it cleanly.
 
 To send real emails (password resets, booking/payment updates) on a live host, add `$mail_enabled = true;` and `$mail_from = "bookings@your-domain.com";` to `includes/db.local.php`.
+
+> **InfinityFree:** leave email off. Free plans heavily restrict PHP `mail()` (most messages are dropped), so *Forgot password* links and booking emails won't arrive; Admin → System shows "Outgoing email: local log mode" as a warning, which is expected. Everything else works without email (inquiry replies also appear under My account). Real email there needs an external SMTP service (e.g. Gmail SMTP with PHPMailer), which this project doesn't include.
 
 ```php
 define('BUSINESS_PHONE', '0917 123 4567');
@@ -136,10 +152,11 @@ In the hosting panel, find **SSL/TLS** and install the free certificate. HTTPS e
 
    Compression and browser caching in `.htaccess` switch on by themselves when the host supports them; nothing to configure.
 5. **Change the admin password immediately:** Admin → Accounts → Edit → *Reset password*. Better still, create a personal admin account for each family member, then deactivate the demo admin.
+   * **Class submission:** the guideline asks for demo accounts with their passwords so the instructor can test, and no personal accounts. So keep the demo accounts, but give the demo admin a new password (System flags `admin123` as a problem) and write that password in the submission document, not in the repository. The customer demo accounts can keep `customer123`.
 
 ## Step 9: Going live with real customers (optional)
 
-When the class demo is over and real customers will use it:
+When the class demo is over and real customers will use it (**not before grading**: the instructor needs the demo accounts and data):
 1. Back up first: phpMyAdmin → Export.
 2. Import `db_setup/clear-demo-data.sql` into your database. It removes the demo bookings, customers, appointments, payments and inquiries, but keeps your admin accounts, categories, items and services.
 3. Update prices and quantities in **Admin → Inventory** and **Admin → Services**.
@@ -151,7 +168,8 @@ When the class demo is over and real customers will use it:
 Instead, go through the checklist in [GETTING-STARTED.md](../GETTING-STARTED.md#full-test-checklist) on the live link, on both a computer and a phone. At minimum:
 
 - [ ] Home, Services, About, Contact load over `https://`
-- [ ] `https://yoursite/db_setup/db.sql` shows **403 Forbidden** (files are protected)
+- [ ] `https://yoursite/includes/db.local.php` and `https://yoursite/private-uploads/proofs/demo-receipt.png` show **403 Forbidden** (files are protected)
+- [ ] `https://yoursite/nopage.php` shows the site's own *Page not found*
 - [ ] Sign up as a new customer, book an event, see it in My bookings
 - [ ] As admin: confirm it, record a payment, see it on the dashboard and calendar
 - [ ] Upload a photo for an item; it appears on the Services page
@@ -168,6 +186,7 @@ Record the results (date, tester, pass/fail, screenshot) for the final report.
 | Symptom | Fix |
 |---|---|
 | **500 Internal Server Error** right after uploading | Some hosts don't allow `Options` in `.htaccess`. Delete the `Options -Indexes` line in `.htaccess` (and `Options -Indexes -ExecCGI` in `assets/uploads/.htaccess` and `private-uploads/.htaccess`), then reload. |
+| **InfinityFree:** uploaded photos, or `private-uploads/…` addresses, show *"Something Went Wrong … .htaccess"* | InfinityFree allows `Options -Indexes` but not `-ExecCGI`. On the server, change `Options -Indexes -ExecCGI` to `Options -Indexes` in `assets/uploads/.htaccess` and `private-uploads/.htaccess`. Script files there stay blocked by the `FilesMatch` / deny rules. Check: `…/private-uploads/proofs/demo-receipt.png` shows **403 Forbidden**. |
 | "Database connection failed" | Re-check the 5 values in `includes/db.local.php`. The host name is usually **not** `localhost` on free hosts. |
 | "Table … doesn't exist" | The import went into the wrong database, or didn't finish. Click your database first, then import again. |
 | Blank white page | Temporarily set `$app_env = "development";` in `db.local.php` to see the error, fix it, then set it back to `"production"`. |

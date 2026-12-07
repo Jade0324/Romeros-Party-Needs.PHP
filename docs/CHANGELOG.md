@@ -4,6 +4,21 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.4.1 — Live on InfinityFree, QA workbook merge, deployment notes (Dec 6–7, 2026)
+
+Branch: `manzon` (Manzon, PM). No application code changed.
+
+### Dec 6: QA workbook and deployment
+* **QA workbook:** merged the first tester's later results (from his own copy, Dec 5) into `docs/qa/QA-Workbook-v3.xlsx`: TC-017/018 pass; TC-019 (phone "12" and symbols) and TC-020 (101-character name gave HTTP 500 with a database error) failed on Dec 3 and pass on v1.4. His BUG-003/004 are folded into BUG-004; his BUG-005 (oversized name) added and closed after a check on local v1.4 ("One of your fields is too long", nothing saved).
+* **Deployed:** https://romerospartyneeds.infinityfreeapp.com on InfinityFree's free plan. `db-live.sql` imported into the host's database; files uploaded with FileZilla; `includes/db.local.php` created on the server only. Admin → System: **0 problems**, 2 expected warnings (no contact details set yet; outgoing email in log mode). Demo admin password changed on the live site (given in the submission, not in the repo).
+* **Host fixes (server copies only):** InfinityFree rejects `Options -ExecCGI`, so `assets/uploads/.htaccess` and `private-uploads/.htaccess` showed an *".htaccess error"* page; changed to `Options -Indexes` on the server. `db_setup/` on the server holds only its `.htaccess`. Checked by hand: `includes/db.local.php` and `private-uploads/…` give **403**, `nopage.php` shows the site's 404 page, HTTPS on.
+
+### Dec 7: Docs
+* `docs/DEPLOYMENT.md`: live URL; InfinityFree notes (vPanel password for FTP and MySQL, `sqlXXX.infinityfree.com` host); FileZilla steps (`ftpupload.net`, hidden files, `/htdocs`, 2 simultaneous transfers, reconnects, non-sponsored installer); upload list without SQL files or `mail.log`; email limits on InfinityFree; demo accounts for the class submission vs. real use; troubleshooting row for the `-ExecCGI` error; live checks for 403 and 404.
+* `README.md`: live URL; test count corrected to 242 (244 with GD).
+
+---
+
 ## v1.4 — Hardening, operations, settings, design pass & QA round 1 (Dec 3–5, 2026)
 
 Branch: `romerojohndavidbranch` · Shared release developed alongside Claude (`AGENTS.md`).

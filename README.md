@@ -2,6 +2,8 @@
 
 A PHP and MySQL web application for **Romero's Party Needs**, featuring party equipment rentals, event hosting and organizing services, an **online booking system tied to live inventory**, appointment scheduling, customer accounts, and an admin back office.
 
+> 🌐 **Live site:** https://romerospartyneeds.infinityfreeapp.com (InfinityFree, deployed Dec 6, 2026; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). The live admin password differs from the local demo one and is given in the project submission.
+
 > 👋 **New here or just cloned the repo?** Start with **[GETTING-STARTED.md](GETTING-STARTED.md)**. It walks you through installing, logging in with the demo accounts, a 5-minute demo, and a full test checklist.
 
 ## Documentation
@@ -95,7 +97,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 205 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 207 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 242 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 244 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
