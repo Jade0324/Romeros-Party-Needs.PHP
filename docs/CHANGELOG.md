@@ -4,6 +4,25 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.4.2 — Show/hide password, missing fields in red, docs sync (Dec 8, 2026)
+
+Branch: `manzon` (Manzon, PM). Two QA suggestions from the second tester, plus the repository docs brought up to date.
+
+### Show/hide password and red missing fields (commit `bd21c30`)
+* **Show/hide password:** every password box (Login, Sign up, Change password, Reset password) gets an eye button that switches it between hidden and visible. Keyboard-accessible, labelled *Show/Hide password*; what the form sends doesn't change. Where: end of `assets/js/script.js`, CSS block at the end of `assets/css/style.css`.
+* **Book now:** on Submit, each missing or invalid field (event date, type of event, guests, venue address, setup/start/end times) and its label turn red, next to the existing *Please fix the following* list. The red clears as soon as the field is changed (picking a date on the calendar clears it too). "Add at least one rental item or service" stays a message only. Where: submit check in `assets/js/booking.js`, CSS block at the end of `style.css` (2px red line, also while the box has focus).
+* **Checked:** 244/244 automated checks; by hand on local and on the live site after the FileZilla upload (Dec 8).
+* **Note for the team:** migration 006 creates the `packages` tables but adds no packages, so a local database upgraded with migrations shows no quick-start packages on Book now. Add them in Admin → Inventory → *Event packages*, or copy the 3 starter packages from `db.sql`'s `INSERT INTO packages / package_items / package_services` (back up first).
+
+### Docs sync
+* `docs/PROJECT-STATUS.md`: 242/244 checks; site live since Dec 6 (WBS 1.5.2 no longer "pending the hosting account"); 20 tables; migrations 001–007; v1.4 features and the QA workbook added to their work packages.
+* `GETTING-STARTED.md`: 20 tables, 242 checks, correct folder name in the 404 example; 13 new checklist items for v1.4 (packages, red fields, eye icon, forgot password, inquiry replies, voids, return check, Next step bar, Settings, blocked-date warning).
+* `docs/SYSTEM-OVERVIEW.md`: removed the duplicate `settings` / `password_resets` / `booking_returns` entries (details merged into one copy each); documented the inquiry reply columns (007); ERD now shows all 20 tables.
+* `README.md`: GD count, 20-table list, show/hide password and red fields in the features table.
+* `docs/SCREENSHOTS.md` + `docs/screenshots/`: 4 new v1.4 shots: 19 event packages, 20 Admin → Settings, 21 return & condition check, 22 inquiry replies (local demo data).
+
+---
+
 ## v1.4.1 — Live on InfinityFree, QA workbook merge, deployment notes (Dec 6–7, 2026)
 
 Branch: `manzon` (Manzon, PM). No application code changed.

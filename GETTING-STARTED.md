@@ -48,7 +48,7 @@ Note the number in the **Port(s)** column for MySQL: usually `3306`, sometimes `
 1. Go to <http://localhost/phpmyadmin>
 2. Click the **Import** tab.
 3. Choose the file `db_setup/db.sql` from the project folder and click **Import** (bottom of the page).
-4. You should now see a database called **`romeros_party_db`** with 14 tables.
+4. You should now see a database called **`romeros_party_db`** with 20 tables.
 
 ### Step 4: Match the MySQL port
 Open `includes/db.php` and make `$db_port` match the port from Step 2:
@@ -64,7 +64,7 @@ If you see the home page with the **Book now** button, you're done. 🎉
 
 ### Step 6 (optional): Check everything automatically
 * Log in as the admin (below) and open **Admin → System**. It should say **0 problems**.
-* Or run the automated test suite (170 checks, about a minute) from a terminal in the project folder:
+* Or run the automated test suite (242 checks, 244 with PHP's GD extension on; about a minute) from a terminal in the project folder:
   ```
   C:\xampp\php\php.exe tests\run-tests.php --reset
   ```
@@ -122,9 +122,15 @@ Use this to check that every feature works. Each line says what to do → what s
 - [ ] Booking page → *Send us the screenshot* → send a GCash screenshot → it shows as **Waiting for review**; **Remove** takes it back
 - [ ] Send a proof for more than the balance, with a date in the future, or with a text file renamed `.png` → refused
 - [ ] Copy the screenshot's address (right-click the thumbnail → *Open image in new tab*) and open it while logged in as another customer → "Not found"
-- [ ] Mistype an address, e.g. `http://localhost/WebDevActivity/abc` → the site's own **Page not found** page
+- [ ] Mistype an address, e.g. `http://localhost/Romeros-Party-Needs.PHP/abc` → the site's own **Page not found** page
 - [ ] My bookings → **Change password** with a wrong current password → refused
 - [ ] Log in with a wrong password 5 times → the 6th attempt is locked for 15 minutes, even with the right password
+- [ ] Any password box (Login, Sign up, Change password) → the **eye icon** shows the password; click again to hide it
+- [ ] Login → **Forgot your password?** → the reset link is written to `private-uploads/mail.log` (email is off locally); it works once and expires after 60 minutes
+- [ ] Book now → pick a **quick-start package** → its items, services, event type and guests are filled in
+- [ ] Book now → **Submit booking** with empty fields → a list of problems at the top, and each missing field (and its label) turns red until it's filled in
+- [ ] Contact → letters can't be typed in the phone box
+- [ ] Send a message on Contact while logged in → the admin replies → the reply shows under *Your messages* in My bookings
 
 **Admin side** (log in as admin)
 - [ ] Dashboard numbers: bookings to confirm, payment proofs to check, new inquiries, money collected this month, outstanding balance
@@ -152,6 +158,13 @@ Use this to check that every feature works. Each line says what to do → what s
 - [ ] Accounts → **Deactivate** that account → if they're logged in, they're signed out on their next click and can't log back in
 - [ ] Accounts → try to change your own role or deactivate yourself → refused
 - [ ] Accounts → make Juan an admin → his menu gets *Admin dashboard* without logging out; change him back
+- [ ] Booking → the **Next step** bar says in plain words what the booking is waiting for (confirm, payment, proof to check…)
+- [ ] Booking → **Void** a payment without a reason → refused; with a reason → it's marked *Voided* and the balance goes back up
+- [ ] Confirmed booking whose event date has passed → **Equipment return & condition check** → returned + damaged + missing must equal what was rented
+- [ ] Inquiries → **Reply** → the reply is saved (on the live site it also says the email couldn't be sent: email is off on the free host)
+- [ ] Calendar → **Block this date** on a day that has bookings → you're warned first, and the day plan lists the bookings still on it
+- [ ] Inventory → **Event packages** → hide a package → it disappears from Book now
+- [ ] Settings → change the delivery fee → the booking form's total uses the new fee
 - [ ] System → 0 problems (the demo admin password shows as a warning; change it before going live)
 - [ ] Open `http://localhost/…/db_setup/db.sql` or `…/includes/db.php` in the browser → **403 Forbidden**
 

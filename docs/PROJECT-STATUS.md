@@ -3,7 +3,7 @@
 This page maps every work package on the project's WBS / Kanban board to **what was built**, **where it lives**, and **how it was verified**. Use it to move cards and to back up the final report.
 
 **Verification key**
-* **Auto:** covered by `tests/run-tests.php` (170 automated checks, all passing as of Dec 3, 2026; 172 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+* **Auto:** covered by `tests/run-tests.php` (242 automated checks, all passing as of Dec 8, 2026; 244 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 * **Shot:** screenshot in [`docs/screenshots/`](screenshots/) (see [SCREENSHOTS.md](SCREENSHOTS.md)).
 * **Manual:** item in the checklist in [GETTING-STARTED.md](../GETTING-STARTED.md#full-test-checklist).
 
@@ -11,7 +11,7 @@ This page maps every work package on the project's WBS / Kanban board to **what 
 |---|---|
 | Work packages | 15 |
 | Implemented | 15 |
-| Waiting on the team | Final presentation (part of 1.6), PM's formal documentation, live-hosting account (1.5.2 can only be finished once it exists) |
+| Waiting on the team | Final presentation (part of 1.6), PM's formal documentation |
 
 ---
 
@@ -19,7 +19,7 @@ This page maps every work package on the project's WBS / Kanban board to **what 
 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
-| **1.1.1** Relational Schema Design (#4) | 14 normalized InnoDB tables with foreign keys, unique keys and indexes; junction tables for booking↔items and booking↔services; prices copied into bookings; **v1.3:** `payment_proofs` | `db_setup/db.sql` · ERD + data dictionary in [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) | Auto (System check: "14 of 14 tables", "Schema up to date") |
+| **1.1.1** Relational Schema Design (#4) | 20 normalized InnoDB tables with foreign keys, unique keys and indexes; junction tables for booking↔items and booking↔services; prices copied into bookings; **v1.3:** `payment_proofs`; **v1.4:** settings, password resets, return log, event packages; inquiry replies (migration 007) | `db_setup/db.sql` · ERD + data dictionary in [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) | Auto (System check: "20 of 20 tables", "Schema up to date") |
 | **1.1.2** Sample Data & SQL Export File (#5) | Demo accounts, catalog, 4 bookings (two share a date to show shared stock), payments, a payment screenshot waiting for review (labelled sample), appointments, inquiries, blocked date, all dated relative to the import day. Hosting version, migrations, clear-demo script | `db_setup/db.sql`, `db-live.sql`, `make-live-sql.php`, `migrations/`, `clear-demo-data.sql` | Auto (every run imports `db.sql`); `db-live.sql` and `clear-demo-data.sql` tested on scratch databases |
 
 ## 1.2 Authentication & Role-Based Access Control (Kanban #6)
@@ -34,31 +34,31 @@ This page maps every work package on the project's WBS / Kanban board to **what 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.3.1** Database-Driven Services & Rentals Catalog (#10) | Categories, items (with photos), prices and services all loaded from the database; "check availability for a date" | `services.php`, `assets/js/services.js`, `api/availability.php` | Auto ("new item shows on the public Services page") · Shot 02 |
-| **1.3.2** Event Booking Submission Form (#11) | Availability calendar, live stock per date, fully-booked services disabled, running total + 30% down payment, client + server validation, transaction locking against double-booking; admins can book for walk-in customers | `book.php`, `assets/js/booking.js`, `includes/booking-functions.php`, `api/calendar.php` | Auto: section "Customer: catalog & booking" (21 checks: over-booking, full service, blocked date, notice period, times, empty, totals, stock decrement…) · Shot 03, 14 |
-| **1.3.3** Customer Booking Management Page (#12) | My bookings dashboard; booking details with timeline, payments and appointments; **edit pending bookings**; cancel (≥3 days before); print slip; appointments; profile and password; **v1.3: send a GCash / bank payment screenshot** and see if it was accepted | `account.php`, `booking.php`, `book.php?edit=`, `appointment.php` | Auto: section "Customer: managing a booking" (20 checks) + "Payment proofs" (29 checks) · Shot 04, 05, 06, 07, 17 |
+| **1.3.2** Event Booking Submission Form (#11) | Availability calendar, live stock per date, fully-booked services disabled, running total + 30% down payment, client + server validation, transaction locking against double-booking; admins can book for walk-in customers; **v1.4:** quick-start event packages, customer search for admins, missing fields shown in red (Dec 8) | `book.php`, `assets/js/booking.js`, `includes/booking-functions.php`, `api/calendar.php` | Auto: section "Customer: catalog & booking" (21 checks: over-booking, full service, blocked date, notice period, times, empty, totals, stock decrement…) · Shot 03, 14 |
+| **1.3.3** Customer Booking Management Page (#12) | My bookings dashboard; booking details with timeline, payments and appointments; **edit pending bookings**; cancel (≥3 days before); print slip; appointments; profile and password; **v1.3: send a GCash / bank payment screenshot** and see if it was accepted; **v1.4:** forgot/reset password, replies to inquiries under *Your messages*, show/hide password (Dec 8) | `account.php`, `booking.php`, `book.php?edit=`, `appointment.php` | Auto: section "Customer: managing a booking" (20 checks) + "Payment proofs" (29 checks) · Shot 04, 05, 06, 07, 17 |
 
 ## 1.4 Administrator Control Panel (Kanban #13)
 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.4.1** Admin Overview Dashboard (#14) | Bookings to confirm, **payment proofs to check (v1.3)**, events in 30 days, money collected this month, outstanding balance, new inquiries, 7-day setup schedule, appointments this week, low-stock watch. **v1.1:** Reports page (monthly booked vs. collected, top items, services, event types, CSV downloads) | `admin/index.php`, `admin/reports.php` | Auto (page loads; report totals match the database; both CSVs) · Shot 08, 15 |
-| **1.4.2** Services & Rentals Management (#15) | Inventory CRUD with photo upload and reserved-vs-free per date (can't go below what's booked); categories CRUD; services CRUD with daily team capacity; hide/show without breaking old bookings | `admin/inventory.php`, `admin/categories.php`, `admin/services.php`, `includes/photo-field.php` | Auto: inventory guard, item + photo, category + photo, fake-image rejection, uploads can't run scripts · Shot 11 |
-| **1.4.3** Bookings & Inquiries Management | Search/filter bookings (paged, **CSV export**); confirm / complete / cancel / restore; record payments (no overpaying); **accept / reject payment screenshots (v1.3)**; reschedule with stock re-check; edit items; internal notes; month calendar with day plan + truck load list; block dates; appointments; inquiries with reply/close | `admin/bookings.php`, `admin/booking.php`, `admin/calendar.php`, `admin/appointments.php`, `admin/inquiries.php`, `admin/customers.php` | Auto: CSV export + filter, pagination, confirm, overpay refused, payment → partial, reschedule refused/allowed, restore, day-plan totals, block/unblock; proof accept/reject, no double recording · Shot 09, 10, 18 |
+| **1.4.2** Services & Rentals Management (#15) | Inventory CRUD with photo upload and reserved-vs-free per date (can't go below what's booked); categories CRUD; services CRUD with daily team capacity; hide/show without breaking old bookings; **v1.4:** event packages | `admin/inventory.php`, `admin/categories.php`, `admin/services.php`, `admin/packages.php`, `includes/photo-field.php` | Auto: inventory guard, item + photo, category + photo, fake-image rejection, uploads can't run scripts · Shot 11 |
+| **1.4.3** Bookings & Inquiries Management | Search/filter bookings (paged, **CSV export**); confirm / complete / cancel / restore; record payments (no overpaying); **accept / reject payment screenshots (v1.3)**; reschedule with stock re-check; edit items; internal notes; month calendar with day plan + truck load list; block dates; appointments; inquiries with reply/close; **v1.4:** void/refund payments with a reason, return & damage check, *Next step* bar, written inquiry replies, blocked-date warning, Admin → Settings | `admin/bookings.php`, `admin/booking.php`, `admin/calendar.php`, `admin/appointments.php`, `admin/inquiries.php`, `admin/customers.php`, `admin/settings.php` | Auto: CSV export + filter, pagination, confirm, overpay refused, payment → partial, reschedule refused/allowed, restore, day-plan totals, block/unblock; proof accept/reject, no double recording · Shot 09, 10, 18 |
 | **1.4.4** User Account & Role Management | Create accounts, change roles, reset passwords, deactivate/reactivate, delete accounts with no history; can't demote/deactivate yourself or remove the last admin; changes apply immediately | `admin/users.php` | Auto: section "Accounts & roles" (11 checks) · Shot 12 |
 
 ## 1.5 Live Hosting Deployment & Quality Assurance (Kanban #18)
 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
-| **1.5.1** Live Server Database Setup & Migration | Hosting-safe SQL file, numbered migrations (001–004) for upgrading a live database without losing data, per-server settings file (`db.local.php`), production mode that hides errors, step-by-step guide | `db_setup/db-live.sql`, `db_setup/migrations/`, `includes/db.local.example.php`, [DEPLOYMENT.md](DEPLOYMENT.md) | `db-live.sql` imported into a differently-named database (14 tables, Dec 3, 2026) |
-| **1.5.2** Website Deployment & Final Testing | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site) | Auto: 170/170 passing locally · Shot 13. **Live run pending the hosting account.** |
+| **1.5.1** Live Server Database Setup & Migration | Hosting-safe SQL file, numbered migrations (001–007) for upgrading a live database without losing data, per-server settings file (`db.local.php`), production mode that hides errors, step-by-step guide | `db_setup/db-live.sql`, `db_setup/migrations/`, `includes/db.local.example.php`, [DEPLOYMENT.md](DEPLOYMENT.md) | `db-live.sql` imported into a differently-named database (14 tables, Dec 3, 2026); live database imported on InfinityFree from `db-live.sql` (20 tables, Dec 6, 2026) |
+| **1.5.2** Website Deployment & Final Testing | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist; QA workbook (test cases, bug log, regression, sign-off) | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site), `docs/qa/QA-Workbook-v3.xlsx` | Auto: 244/244 passing locally · Shot 13. **Live on https://romerospartyneeds.infinityfreeapp.com since Dec 6, 2026** (Admin → System: 0 problems); live QA of the regression rows in progress. |
 
 ## 1.6 Project Documentation & Final Presentation (Kanban #21)
 
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.6.1** System Overview, ERD & Data Dictionary | Purpose, roles, architecture diagram, ERD, full data dictionary, status flows, business rules, page/API map, security measures | [SYSTEM-OVERVIEW.md](SYSTEM-OVERVIEW.md) | Data dictionary generated from the live schema |
-| **1.6.2** UI Screenshots, Setup Guide & Verification Checklist | 18 screenshots (desktop + mobile) in the v1.2 design, install guide, 5-minute demo, full test checklist, deployment guide | [SCREENSHOTS.md](SCREENSHOTS.md), [GETTING-STARTED.md](../GETTING-STARTED.md), [README.md](../README.md), [DEPLOYMENT.md](DEPLOYMENT.md) | Screenshots captured from the running system (retaken Dec 3, 2026 after merging Tomas's frontend design, and again for v1.3) |
+| **1.6.2** UI Screenshots, Setup Guide & Verification Checklist | 22 screenshots (desktop + mobile) in the v1.2 design (19–22 added for v1.4), install guide, 5-minute demo, full test checklist, deployment guide | [SCREENSHOTS.md](SCREENSHOTS.md), [GETTING-STARTED.md](../GETTING-STARTED.md), [README.md](../README.md), [DEPLOYMENT.md](DEPLOYMENT.md) | Screenshots captured from the running system (retaken Dec 3, 2026 after merging Tomas's frontend design, and again for v1.3; v1.4 shots Dec 8, 2026) |
 
 ---
 

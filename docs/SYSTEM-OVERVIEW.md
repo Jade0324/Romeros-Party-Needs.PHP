@@ -92,6 +92,13 @@ erDiagram
     bookings ||--o{ appointments : "may have"
     inventory_items ||--o{ booking_items : "is rented in"
     services ||--o{ booking_services : "is booked in"
+    users ||--o{ password_resets : "requests (v1.4)"
+    bookings ||--o{ booking_returns : "is checked on return (v1.4)"
+    inventory_items ||--o{ booking_returns : "is returned in (v1.4)"
+    packages ||--o{ package_items : "contains (v1.4)"
+    packages ||--o{ package_services : "includes (v1.4)"
+    inventory_items ||--o{ package_items : "is preset in"
+    services ||--o{ package_services : "is preset in"
 
     users {
         int id PK
@@ -194,6 +201,8 @@ erDiagram
         int id PK
         int user_id FK
         varchar email
+        text reply
+        int replied_by FK
         enum status
     }
     login_attempts {
@@ -201,6 +210,42 @@ erDiagram
         varchar email
         varchar ip_address
         datetime attempted_at
+    }
+    settings {
+        varchar setting_key PK
+        text setting_value
+    }
+    password_resets {
+        int id PK
+        int user_id FK
+        char token_hash UK
+        datetime expires_at
+    }
+    booking_returns {
+        int id PK
+        int booking_id FK
+        int item_id FK
+        int returned_qty
+        int damaged_qty
+        int missing_qty
+    }
+    packages {
+        int id PK
+        varchar name
+        varchar slug UK
+        int guest_count
+        tinyint is_active
+    }
+    package_items {
+        int id PK
+        int package_id FK
+        int item_id FK
+        int quantity
+    }
+    package_services {
+        int id PK
+        int package_id FK
+        int service_id FK
     }
 ```
 
@@ -317,17 +362,17 @@ Payment status is derived (not stored) from non-voided payments: **unpaid** (0),
 | Column | Type | Rules | Description |
 |---|---|---|---|
 | id | INT UNSIGNED | PK | |
-| booking_id / item_id | INT UNSIGNED | UK `(booking_id, item_id)` | Rented item being checked |
+| booking_id / item_id | INT UNSIGNED | FK → bookings.id CASCADE / FK → inventory_items.id; UK `(booking_id, item_id)` | Rented item being checked (confirmed/completed bookings only) |
 | rented_qty / returned_qty / damaged_qty / missing_qty | INT UNSIGNED | `returned + damaged + missing = rented` | Quantities accounted for after pickup |
 | damage_fee | DECIMAL(10,2) | ≥ 0 | Optional fee recorded for damaged/missing units |
 | stock_deducted | INT UNSIGNED | default 0 | Lost/broken units deducted from `inventory_items.total_quantity` |
-| notes / recorded_by / recorded_at | VARCHAR / INT / DATETIME | | Inspection notes and who recorded them |
+| notes / recorded_by / recorded_at | VARCHAR(255) / INT / DATETIME | recorded_by: FK → users.id, SET NULL | Inspection notes and who recorded them |
 
 ### `settings`: admin-editable business settings (v1.4)
 | Column | Type | Rules | Description |
 |---|---|---|---|
 | setting_key | VARCHAR(60) | PK | Key (e.g. `business_phone`, `payment_details`, `delivery_fee`) |
-| setting_value | TEXT | required | Saved override (defaults live in `includes/config.php`) |
+| setting_value | TEXT | required | Saved override, read on every page by `load_app_settings()` (defaults live in `includes/config.php`) |
 | updated_at | TIMESTAMP | auto | |
 
 ### `password_resets`: one-time self-service reset tokens (v1.4)
@@ -336,7 +381,8 @@ Payment status is derived (not stored) from non-voided payments: **unpaid** (0),
 | id | INT UNSIGNED | PK | |
 | user_id | INT UNSIGNED | FK → users.id, CASCADE | Account requesting a reset |
 | token_hash | CHAR(64) | UK | SHA-256 hash of the emailed token (raw token is never stored) |
-| expires_at / used_at | DATETIME | 60-min lifetime | Single-use expiry and consumption timestamp |
+| expires_at / used_at | DATETIME | `RESET_TOKEN_MINUTES` (60) lifetime | Single-use expiry and consumption timestamp |
+| created_at | TIMESTAMP | auto | |
 
 Index `idx_pay_date (paid_at)` keeps the dashboard's "collected this month" and the Reports page fast.
 
@@ -401,6 +447,7 @@ Index `idx_proof_status (status, created_at)` serves the dashboard's "payment pr
 | phone | VARCHAR(30) | *NULL* | |
 | event_date | DATE | *NULL* in the table; **required** by the Contact form | Lets the team check the date against the calendar |
 | inquiry | TEXT | required | Message |
+| reply / replied_at / replied_by | TEXT / DATETIME / INT UNSIGNED | *NULL*; replied_by FK → users.id, SET NULL | Admin's written reply (v1.4, migration 007). Shown under *My account → Your messages*; emailed too when email is on |
 | status | ENUM('new','replied','closed') | default new | |
 | created_at | TIMESTAMP | auto | |
 
@@ -413,35 +460,6 @@ Index `idx_inq_status (status, created_at)` serves the "new inquiries" counts an
 | email | VARCHAR(150) | indexed | Email that was tried |
 | ip_address | VARCHAR(45) | indexed | IPv4 or IPv6 |
 | attempted_at | DATETIME | | After 5 failures in 15 min (per email or IP), logins are refused; cleared on success; rows older than a day are deleted |
-
-### `settings`: admin-editable business settings (v1.4)
-| Column | Type | Rules | Description |
-|---|---|---|---|
-| setting_key | VARCHAR(60) | PK | Key name (`business_phone`, `delivery_fee`, etc.) |
-| setting_value | TEXT | required | Stored string value; parsed on boot by `load_app_settings()` with fallback to `includes/config.php` |
-| updated_at | TIMESTAMP | auto | Last updated |
-
-### `password_resets`: self-service reset tokens (v1.4)
-| Column | Type | Rules | Description |
-|---|---|---|---|
-| id | INT UNSIGNED | PK | |
-| user_id | INT UNSIGNED | FK → users.id, CASCADE | Account requesting reset |
-| token_hash | CHAR(64) | UK | SHA-256 hash of the emailed one-time reset token |
-| expires_at | DATETIME | | Valid for `RESET_TOKEN_MINUTES` (60 min) |
-| used_at | DATETIME | *NULL* | Set once consumed so links cannot be reused |
-| created_at | TIMESTAMP | auto | |
-
-### `booking_returns`: post-event equipment condition check (v1.4)
-| Column | Type | Rules | Description |
-|---|---|---|---|
-| id | INT UNSIGNED | PK | |
-| booking_id | INT UNSIGNED | FK → bookings.id, CASCADE | Confirmed/completed booking |
-| item_id | INT UNSIGNED | FK → inventory_items.id | Rented item (unique with `booking_id`) |
-| rented_qty / returned_qty / damaged_qty / missing_qty | INT UNSIGNED | sum must equal `rented_qty` | Returned, damaged and missing counts |
-| damage_fee | DECIMAL(10,2) | default 0.00 | Optional fee note for damaged/lost items |
-| stock_deducted | INT UNSIGNED | default 0 | Units deducted from `inventory_items.total_quantity` |
-| notes | VARCHAR(255) | *NULL* | Inspection remarks |
-| recorded_by / recorded_at | INT / DATETIME | FK → users.id, SET NULL | Who recorded the check and when |
 
 ### `packages`, `package_items`, `package_services`: reusable event presets (v1.4)
 | Table | Columns | Description |

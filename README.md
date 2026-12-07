@@ -28,11 +28,11 @@ A PHP and MySQL web application for **Romero's Party Needs**, featuring party eq
 | Page | What it does |
 |---|---|
 | `services.php` | Rentals and services with prices, loaded from the database. Pick a date to see what's still free that day. |
-| `book.php` | Booking form: quick-start **event packages**, availability calendar, live stock per item for the chosen date, hosts/organizers, running total and down payment. |
+| `book.php` | Booking form: quick-start **event packages**, availability calendar, live stock per item for the chosen date, hosts/organizers, running total and down payment. Missing fields turn red when you submit. |
 | `booking.php?ref=…` | Booking details: status, setup schedule, items, payments, timeline, linked appointments, cancel, print slip. **Send a payment screenshot** (GCash / bank transfer) and see whether it was accepted. |
 | `book.php?edit=…` | Edit a booking while it's still pending (date, items, services); stock is re-checked. |
 | `appointment.php` | Book an ocular visit / planning consultation / showroom visit in a free time slot, optionally linked to a booking. |
-| `account.php` | My bookings, appointments, messages, profile, and password. |
+| `account.php` | My bookings, appointments, messages (with the team's replies), profile, and password. Every password box has a show/hide eye button. |
 | `forgot-password.php` / `reset-password.php` | Self-service one-time password reset links (logged locally in `private-uploads/mail.log` when mail is off). |
 | `contact.php` | Inquiry form (linked to the account when logged in). |
 
@@ -97,7 +97,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 242 end-to-end checks as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 244 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 242 end-to-end checks (244 with PHP's GD extension on) as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 244 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
@@ -161,7 +161,7 @@ Prices and quantities are placeholders. Update them in **Admin → Inventory** a
 ```
 
 ## Database Tables
-`settings`, `users`, `password_resets`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `payment_proofs`, `booking_returns`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`. See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
+`settings`, `users`, `password_resets`, `login_attempts`, `categories`, `inventory_items`, `services`, `bookings`, `booking_items`, `booking_services`, `payments`, `payment_proofs`, `booking_returns`, `booking_logs`, `appointments`, `blocked_dates`, `inquiries`, `packages`, `package_items`, `package_services` (20 tables). See the ERD and data dictionary in [docs/SYSTEM-OVERVIEW.md](docs/SYSTEM-OVERVIEW.md).
 
 **Already have the database from an older version?** Import the files in `db_setup/migrations/` (in number order) instead of re-importing `db.sql`. That keeps your data.
 
