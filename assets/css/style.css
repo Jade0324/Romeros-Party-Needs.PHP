@@ -3951,3 +3951,38 @@ input[type="file"]::file-selector-button:hover {
 
 /* Dates in panel headings ("Day plan — December 11") read as numbers, not "II". */
 .panel-title { font-variant-numeric: lining-nums; }
+
+/* ---------- Show/hide password (manzon, QA Dec 7) ---------- */
+.password-wrap {
+  position: relative;
+  display: block;
+}
+.password-wrap input { width: 100%; padding-right: 2.5rem; }
+.password-toggle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0.35rem;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 0;
+}
+.password-toggle:hover,
+.password-toggle:focus-visible { color: var(--gold-ink); }
+.password-toggle:focus-visible { outline: 1px solid var(--gold-ink); }
+
+/* ---------- Missing/invalid fields stand out (manzon, QA Dec 7) ---------- */
+.form-row.has-error input,
+.form-row.has-error select,
+.form-row.has-error textarea,
+.form-row.has-error input:focus,
+.form-row.has-error select:focus,
+.form-row.has-error textarea:focus {
+  border-bottom-color: var(--error);
+  box-shadow: 0 1px 0 var(--error);
+}
+.form-row.has-error > label { color: var(--error); }

@@ -318,3 +318,25 @@ $(function () {
 window.addEventListener("pageshow", function (e) {
   if (e.persisted) window.location.reload();
 });
+
+// Show/hide password: every password box gets an eye button on its right.
+// The button only switches the box between type="password" and type="text";
+// the form and what PHP receives stay the same.
+$(function () {
+  var eyeOpen = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var eyeOff = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+  $("input[type=password]").each(function () {
+    var $input = $(this);
+    var $btn = $('<button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false"></button>').html(eyeOpen);
+    $input.wrap('<span class="password-wrap"></span>').after($btn);
+    $btn.on("click", function () {
+      var show = $input.attr("type") === "password";
+      $input.attr("type", show ? "text" : "password");
+      $btn.html(show ? eyeOff : eyeOpen)
+        .attr("aria-label", show ? "Hide password" : "Show password")
+        .attr("aria-pressed", show ? "true" : "false");
+      $input.trigger("focus");
+    });
+  });
+});

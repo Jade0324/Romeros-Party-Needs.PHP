@@ -309,15 +309,32 @@ $(function () {
   });
 
   // ---- Client-side checks before submitting -------------------------------
+  // A field with a problem gets the red line (.form-row.has-error, same as
+  // the contact and signup forms); it clears as soon as the field is changed.
+  function markField(selector, bad) {
+    $(selector).closest(".form-row").toggleClass("has-error", !!bad);
+  }
+  $form.on("input change", ".form-row.has-error input, .form-row.has-error select", function () {
+    $(this).closest(".form-row").removeClass("has-error");
+  });
+
   $form.on("submit", function (e) {
     var problems = [];
+    markField("#event_date", !$date.val() || !dateOk);
     if (!$date.val()) problems.push("Choose an event date.");
     else if (!dateOk) problems.push($status.text() || "That date can't be booked.");
+    markField("#event_type", !$("#event_type").val());
     if (!$("#event_type").val()) problems.push("Choose the type of event.");
+    markField("#guest_count", !(parseInt($("#guest_count").val(), 10) > 0));
     if (!(parseInt($("#guest_count").val(), 10) > 0)) problems.push("Enter the number of guests.");
+    markField("#venue_address", !$.trim($("#venue_address").val()));
     if (!$.trim($("#venue_address").val())) problems.push("Enter the venue address.");
 
     var setup = $("#setup_time").val(), start = $("#event_start").val(), end = $("#event_end").val();
+    var timesBad = !setup || !start || !end || !(setup < start && start < end);
+    markField("#setup_time", !setup || (timesBad && setup && start && end));
+    markField("#event_start", !start || (timesBad && setup && start && end));
+    markField("#event_end", !end || (timesBad && setup && start && end));
     if (!setup || !start || !end) problems.push("Fill in the setup, start and end times.");
     else if (!(setup < start && start < end)) problems.push("Setup must be before the event starts, and the event must end after it starts.");
 
