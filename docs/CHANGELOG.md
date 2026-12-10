@@ -4,6 +4,26 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.4.3: Group 4 submission document, screenshots renumbered, responsive shots (Dec 8–10, 2026)
+
+Branch: `manzon` (Manzon, PM). Docs and screenshots only; no application code changed.
+
+### Dec 8–9: Group 4 submission document
+* **New:** `docs/Group 4 Party Needs Rental Management System.md`, the class submission document, checked item by item against section V of the project guideline (name, purpose, users, problem; features; user and admin functions; screenshots; database, tables, ERD; live link; source, SQL export, setup; demo accounts; minimum functionality checklist).
+* Rewritten in plain language from the group's earlier draft, with outdated facts fixed: 20 tables (was 13), 242/244 checks (was 126), 12 admin tabs / 15 pages, the real fonts (Cormorant Garamond and Jost), the live URL, and v1.4 features that the draft still listed as future work (payment screenshots, return check, password reset, packages, Settings). Full data dictionary for all 20 tables, taken from `db.sql`.
+* Diagrams and screenshots are marked `(DIAGRAM HERE: …)` / `(SCREENSHOT HERE: file.jpg)` so they can be pasted into the group's formatted Google Docs copy.
+* **Checked:** no template placeholders or old figures left (searched for "Placeholder", "13 tables", "126", "Fraunces", "admin123"); table columns compared with `db_setup/db.sql`.
+
+### Dec 10: Screenshots renumbered, login/sign-up and responsive shots
+* **Renumbered** `docs/screenshots/` to follow page order: public 01–04, customer 05–13, admin 14–24, responsive 25–33 (files moved with `git mv`, so their history is kept). Old → new: 03→05, 19→06, 14→07, 04→08, 05→09, 06→10, 07→11, 17→12, 22→13, 08→14, 16→15, 09→16, 18→17, 21→18, 10→19, 11→20, 12→21, 15→22, 20→23, 13→24. Older entries in this log keep the old numbers.
+* **New shots:** 03 login, 04 sign-up, and 25–33: the homepage at 2560, 1440, 1024, 768, 425, 375 and 320px (browser device toolbar, full page), plus the menu button at tablet and phone size. The responsive captures were saved at 1× (about 77 MB of originals down to about 3 MB).
+* `docs/SCREENSHOTS.md`: rewritten in the new order with a *Responsive design* section; `docs/PROJECT-STATUS.md`: "Shot" references updated (login/sign-up added to 1.2.1, 33 screenshots in 1.7.2).
+* **Group 4 document:** screenshot markers use the new numbers; new section **IV.3 Responsive Design** (sizes table + markers); V.3 has a table showing the demo passwords for the **live site** and a **local copy** (live admin password left as a blank, filled in only in the submitted copy).
+* `docs/PROJECT-STATUS.md` now follows the GitHub Projects board: new **1.6 Frontend & UI/UX Refinement** (#24, with 1.6.1 #25 and 1.6.2 #26); documentation renumbered from 1.6 to **1.7** (#21, #22, #23); every card shows its issue number; 17 work packages. `SYSTEM-OVERVIEW.md` and `SCREENSHOTS.md` point to the new numbers (1.7.1, 1.7.2).
+* `README.md`, `GETTING-STARTED.md`: demo accounts now say which password works locally and which on the live site. The live admin password is kept out of the repository on purpose.
+
+---
+
 ## v1.4.2 — Show/hide password, missing fields in red, docs sync (Dec 8, 2026)
 
 Branch: `manzon` (Manzon, PM). Two QA suggestions from the second tester, plus the repository docs brought up to date.

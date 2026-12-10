@@ -101,11 +101,13 @@ Runs 242 end-to-end checks (244 with PHP's GD extension on) as a guest, customer
 
 ## Demo Accounts
 
-| Role | Email | Password |
-|---|---|---|
-| Admin | `admin@romerospartyneeds.com` | `admin123` |
-| Customer | `juan@example.com` | `customer123` |
-| Customer | `maria@example.com` | `customer123` |
+| Role | Email | Local copy (XAMPP) | Live site |
+|---|---|---|---|
+| Admin | `admin@romerospartyneeds.com` | `admin123` | changed; written in the submitted Group 4 document |
+| Customer | `juan@example.com` | `customer123` | `customer123` |
+| Customer | `maria@example.com` | `customer123` | `customer123` |
+
+The live admin password is deliberately kept out of this repository so nobody who reads the code can log in as admin on https://romerospartyneeds.infinityfreeapp.com.
 
 The demo data includes bookings, payments, a payment screenshot waiting for review (a plainly labelled sample), appointments, inquiries and a blocked date, all relative to the day you import, so the dashboard and calendar always have something to show. Two bookings share the same date on purpose to show stock and the host service being used up.
 

@@ -82,6 +82,8 @@ If you see the home page with the **Book now** button, you're done. 🎉
 | Customer | `juan@example.com` | `customer123` | Has a confirmed birthday with a payment, plus an appointment |
 | Customer | `maria@example.com` | `customer123` | Has a pending wedding and a debut (with a payment screenshot waiting for review) |
 
+These passwords are for a **local copy** made from `db.sql`. On the **live site** (https://romerospartyneeds.infinityfreeapp.com) the customer passwords are the same, but the admin password was changed; it is written in the submitted Group 4 document, not in this repository.
+
 You can also **Sign up** as a brand-new customer.
 
 > The demo bookings are dated relative to **the day you imported `db.sql`** (e.g. "6 days from now"), so the calendar and dashboard always have current data to show.

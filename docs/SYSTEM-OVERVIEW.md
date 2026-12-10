@@ -1,6 +1,6 @@
 # System Overview, ERD & Data Dictionary
 
-**Project:** Romero's Party Needs Web Platform (WBS 1.6.1)
+**Project:** Romero's Party Needs Web Platform (WBS 1.7.1)
 **Stack:** PHP 8 (procedural, `mysqli` prepared statements) · MySQL/MariaDB · HTML5/CSS3 · Bootstrap 5 · jQuery
 
 ---
