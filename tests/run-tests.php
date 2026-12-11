@@ -395,7 +395,7 @@ test('cancelling cancels its appointments', (int) q("SELECT COUNT(*) FROM appoin
 
 $juan->post('contact.php', ['contact_submit' => 1, 'name' => 'Juan', 'email' => 'juan@example.com', 'message' => 'No date given']);
 test('contact form requires an event date', $juan->has('event date') && !q("SELECT COUNT(*) FROM inquiries WHERE inquiry = 'No date given'"));
-$juan->post('contact.php', ['contact_submit' => 1, 'name' => 'Juan', 'email' => 'juan@example.com', 'eventDate' => $D30, 'message' => 'Automated test message']);
+$juan->post('contact.php', ['contact_submit' => 1, 'name' => 'Juan', 'email' => 'juan@example.com', 'eventDate' => $D30, 'message' => 'Automated test message'])->follow();
 test('contact form saves and links to the account', $juan->has('your message has been sent') && (int) q("SELECT user_id FROM inquiries WHERE inquiry = 'Automated test message'") === 2);
 
 $new = new Browser($base);
@@ -1115,6 +1115,35 @@ test('BUG-007: no payment was saved by the refused attempts',
     (int) q("SELECT COUNT(*) FROM payments WHERE booking_id = ?", "i", [$qbId]) === $paidBefore);
 $admin->get("admin/booking.php?id=$qbId");
 test('BUG-007: the payment date picker stops at today', $admin->has('max="' . date('Y-m-d') . '"'));
+
+section('QA round 3: live regression fixes (Manzon, Dec 11)');
+
+// Login lock-out is per account: 5 wrong passwords on one account must not
+// lock a different account used from the same computer.
+$lk = new Browser($base);
+for ($i = 0; $i < LOGIN_MAX_ATTEMPTS; $i++) {
+    $lk->login('maria@example.com', 'wrong-password');
+}
+$lk->login('maria@example.com', 'customer123');
+test('lock-out: 5 wrong passwords lock that account', $lk->has('Too many failed attempts'));
+$lk->login('juan@example.com', 'customer123');
+test('lock-out: another account on the same computer can still log in', str_contains($lk->location, 'account.php'));
+db_exec($conn, "DELETE FROM login_attempts WHERE email = 'maria@example.com'");
+
+// Contact form: Post → redirect → Get, so F5 on the thank-you page can't
+// send the inquiry twice.
+$cf = new Browser($base);
+$cfMsg = 'QA round 3 single send';
+$cf->post('contact.php', ['contact_submit' => 1, 'name' => 'QA', 'email' => 'qa3@example.com', 'eventDate' => day(30), 'message' => $cfMsg]);
+test('contact: a successful send redirects (no form to resubmit)', $cf->status === 302 && str_contains($cf->location, 'contact.php'));
+$cf->follow();
+test('contact: thank-you message shows after the redirect', $cf->has('your message has been sent'));
+$cf->get('contact.php');
+test('contact: reloading the page sends nothing again and hides the thank-you',
+    !$cf->has('your message has been sent') && (int) q("SELECT COUNT(*) FROM inquiries WHERE inquiry = ?", "s", [$cfMsg]) === 1);
+
+// Edge's own password-reveal eye is hidden so only ours shows.
+test('Edge built-in password eye is hidden in the stylesheet', str_contains((string) file_get_contents(__DIR__ . '/../assets/css/style.css'), 'input::-ms-reveal'));
 
 // Restore local dev mail.log to its pre-test state.
 if ($mailLogExisted) {
