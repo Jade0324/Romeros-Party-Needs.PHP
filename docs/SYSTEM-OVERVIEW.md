@@ -459,7 +459,7 @@ Index `idx_inq_status (status, created_at)` serves the "new inquiries" counts an
 | id | INT UNSIGNED | PK | |
 | email | VARCHAR(150) | indexed | Email that was tried |
 | ip_address | VARCHAR(45) | indexed | IPv4 or IPv6 |
-| attempted_at | DATETIME | | After 5 failures in 15 min (per email or IP), logins are refused; cleared on success; rows older than a day are deleted |
+| attempted_at | DATETIME | | After 5 failures in 15 min on one account (or 20 from one IP address), logins are refused; cleared on success; rows older than a day are deleted |
 
 ### `packages`, `package_items`, `package_services`: reusable event presets (v1.4)
 | Table | Columns | Description |
@@ -497,14 +497,15 @@ Payment proofs: `pending → accepted` (creates the payment) `| rejected` (with 
 | Delivery, setup & pickup fee (if any rental items) | ₱1,000 |
 | Suggested down payment | 30% of total |
 | Crew capacity | 4 bookings per date |
-| Minimum notice for new bookings | 3 days |
+| Minimum notice for new bookings | 3 days (also when an admin moves a booking to a new date) |
 | Furthest bookable date | 365 days ahead |
 | Customer self-cancel cutoff | 3 days before the event |
 | Customer can edit | while **pending** and the event hasn't passed |
 | Appointment slots | 9:00, 10:30, 1:00, 2:30, 4:00 · Mon–Sat · one per slot |
-| Login throttling | 5 failures per email or IP → 15-minute lock |
+| Login throttling | 5 failures on one account → that account is locked for 15 minutes (20 from one IP address locks that address) |
 | Idle logout | 120 minutes |
 | Photo uploads | JPG/PNG/WebP, ≤ 2 MB, content-checked, random file names |
+| Payments recorded by an admin | ≤ balance; dated between the day the booking was made and today |
 | Payment screenshots | GCash / bank transfer only, ≤ balance, date not in the future, ≤ 3 waiting per booking; accepting can't exceed the balance |
 | Contact & payment details | `BUSINESS_PHONE`, `BUSINESS_EMAIL`, `BUSINESS_ADDRESS`, `BUSINESS_FACEBOOK`, `PAYMENT_DETAILS` (shown once filled in) |
 
@@ -543,7 +544,7 @@ Payment proofs: `pending → accepted` (creates the payment) `| rejected` (with 
 | Cross-site scripting (XSS) | All output goes through `e()` (`htmlspecialchars`) |
 | Cross-site request forgery (CSRF) | Every POST form carries a per-session token checked with `hash_equals` |
 | Password theft | `password_hash`/`password_verify` (bcrypt); passwords never stored or logged in plain text |
-| Brute-force login | `login_attempts` throttling by email and IP |
+| Brute-force login | `login_attempts` throttling per account (5 tries) and per IP address (20 tries) |
 | Session hijacking/fixation | `httponly` + `SameSite=Lax` cookies, `secure` on HTTPS, new session ID on login and password change, idle timeout |
 | Privilege escalation | `require_login()` / `require_admin()` on every protected page; role and active flag re-read from the DB on every request; customers can only see/edit their own bookings |
 | Lock-out | Admins can't demote or deactivate themselves; the last active admin can't be removed |

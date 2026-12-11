@@ -179,6 +179,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($newDate !== $live['event_date']) {
                     db_all($conn, "SELECT id FROM bookings WHERE event_date IN (?, ?) FOR UPDATE", "ss", [$newDate, $live['event_date']]);
                     $errors = booking_fit_errors($conn, $booking, $newDate);
+                    // Same notice period as the booking form (past dates are already refused above).
+                    if ($newDate >= today() && ($noticeError = notice_period_error($newDate))) {
+                        $errors[] = $noticeError;
+                    }
                     if ($newDate < $live['event_date'] && count_later_appointments($conn, $id, $newDate) > 0) {
                         $errors[] = 'A scheduled appointment is dated after ' . fmt_date($newDate) . '. Cancel or update the appointment first.';
                     }
@@ -319,7 +323,7 @@ require __DIR__ . '/../includes/admin-nav.php';
         <?php echo csrf_field(); ?>
         <input type="hidden" name="action" value="schedule" />
         <div class="time-row">
-          <div class="form-row"><label>Event date</label><input type="date" name="event_date" value="<?php echo e($booking['event_date']); ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
+          <div class="form-row"><label>Event date</label><input type="date" name="event_date" value="<?php echo e($booking['event_date']); ?>" min="<?php echo e(min($booking['event_date'], today())); ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
           <div class="form-row"><label>Guests</label><input type="text" name="guest_count" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="<?php echo (int) $booking['guest_count']; ?>" <?php echo $isActive ? '' : 'disabled'; ?> /></div>
         </div>
         <div class="time-row">
@@ -450,7 +454,7 @@ require __DIR__ . '/../includes/admin-nav.php';
             <div class="form-row"><label>Method</label>
               <select name="method"><?php foreach (PAYMENT_METHODS as $k => $label): ?><option value="<?php echo e($k); ?>"><?php echo e($label); ?></option><?php endforeach; ?></select>
             </div>
-            <div class="form-row"><label>Date</label><input type="date" name="paid_at" value="<?php echo today(); ?>" /></div>
+            <div class="form-row"><label>Date</label><input type="date" name="paid_at" value="<?php echo today(); ?>" min="<?php echo e(substr((string) $booking['created_at'], 0, 10)); ?>" max="<?php echo today(); ?>" /></div>
           </div>
           <div class="time-row">
             <div class="form-row"><label>Reference #</label><input type="text" name="reference_no" maxlength="100" /></div>

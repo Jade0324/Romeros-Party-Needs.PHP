@@ -3,7 +3,7 @@
 This page maps every work package on the project's WBS / Kanban board to **what was built**, **where it lives**, and **how it was verified**. Use it to move cards and to back up the final report.
 
 **Verification key**
-* **Auto:** covered by `tests/run-tests.php` (242 automated checks, all passing as of Dec 8, 2026; 244 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+* **Auto:** covered by `tests/run-tests.php` (257 automated checks, all passing as of Dec 11, 2026; 259 with PHP's GD extension on). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 * **Shot:** screenshot in [`docs/screenshots/`](screenshots/) (see [SCREENSHOTS.md](SCREENSHOTS.md)).
 * **Manual:** item in the checklist in [GETTING-STARTED.md](../GETTING-STARTED.md#full-test-checklist).
 
@@ -11,7 +11,7 @@ This page maps every work package on the project's WBS / Kanban board to **what 
 |---|---|
 | Work packages | 17 |
 | Implemented | 17 |
-| Waiting on the team | Live QA sign-off (1.5.2), final presentation (1.7) |
+| Waiting on the team | Final presentation (1.7) |
 
 The numbering matches the GitHub Projects board (*Kanban Progress*): board section **[n]** is **1.n** here, and card **[n.m]** is **1.n.m**. Issue numbers are shown as #.
 
@@ -53,7 +53,7 @@ The numbering matches the GitHub Projects board (*Kanban Progress*): board secti
 | WBS | Deliverable | Where | Verified |
 |---|---|---|---|
 | **1.5.1** Live Server Database Setup & Migration (#19) | Hosting-safe SQL file, numbered migrations (001–007) for upgrading a live database without losing data, per-server settings file (`db.local.php`), production mode that hides errors, step-by-step guide | `db_setup/db-live.sql`, `db_setup/migrations/`, `includes/db.local.example.php`, [DEPLOYMENT.md](DEPLOYMENT.md) | `db-live.sql` imported into a differently-named database (14 tables, Dec 3, 2026); live database imported on InfinityFree from `db-live.sql` (20 tables, Dec 6, 2026) |
-| **1.5.2** Website Deployment & Final Testing (#20) | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist; QA workbook (test cases, bug log, regression, sign-off) | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site), `docs/qa/QA-Workbook-v3.xlsx` | Auto: 244/244 passing locally · Shot 24. **Live on https://romerospartyneeds.infinityfreeapp.com since Dec 6, 2026** (Admin → System: 0 problems); live QA of the regression rows in progress. |
+| **1.5.2** Website Deployment & Final Testing (#20) | Automated end-to-end test suite; Admin → System health check for the live server; live testing checklist; QA workbook (test cases, bug log, regression, sign-off) | `tests/run-tests.php`, `admin/system.php`, [DEPLOYMENT.md §10](DEPLOYMENT.md#step-10-final-testing-on-the-live-site), `docs/qa/QA-Workbook-v4.xlsx` | Auto: 259/259 passing locally · Shot 24. **Live on https://romerospartyneeds.infinityfreeapp.com since Dec 6, 2026** (Admin → System: 0 problems). **Manual QA complete Dec 11, 2026:** every Must-run row passes (regression on the live site), 11 bugs found and closed, QA sign-off 12 of 12. |
 
 ## 1.6 Frontend & UI/UX Refinement (Kanban #24)
 

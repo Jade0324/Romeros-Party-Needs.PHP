@@ -1089,6 +1089,33 @@ $juan->post('book.php?edit=' . $gb['reference'], array_merge($form, ['guest_coun
 test('"100abc" is refused, not quietly saved as 100',
     $juan->has('number of guests') && (int) q("SELECT guest_count FROM bookings WHERE id = ?", "i", [(int) $gb['id']]) === 120);
 
+// ==========================================================================
+section('QA round 2: admin date checks (Manzon, Dec 10)');
+
+$qb = db_one($conn, "SELECT id, event_date FROM bookings WHERE status IN ('pending','confirmed') AND event_date >= ? ORDER BY event_date DESC LIMIT 1", "s", [date('Y-m-d', strtotime('+7 days'))]);
+$qbId = (int) ($qb['id'] ?? 0);
+$qbSched = ['action' => 'schedule', 'setup_time' => '08:00', 'event_start' => '14:00', 'event_end' => '22:00', 'venue_address' => 'QA Villa', 'guest_count' => 80];
+foreach (['today' => 0, 'tomorrow' => 1, 'today + 2' => 2] as $label => $days) {
+    $admin->post("admin/booking.php?id=$qbId", $qbSched + ['event_date' => date('Y-m-d', strtotime("+$days days"))])->follow();
+    test("BUG-006: admin can't move a booking to $label (3-day notice)",
+        $admin->has('days&#039; notice') || $admin->has("days' notice"));
+}
+test('BUG-006: the refused move leaves the event date unchanged',
+    $qbId > 0 && q("SELECT event_date FROM bookings WHERE id = ?", "i", [$qbId]) === $qb['event_date']);
+$admin->post("admin/booking.php?id=$qbId", $qbSched + ['event_date' => $qb['event_date']])->follow();
+test('BUG-006: editing venue/times without changing the date still works',
+    q("SELECT venue_address FROM bookings WHERE id = ?", "i", [$qbId]) === 'QA Villa');
+
+$paidBefore = (int) q("SELECT COUNT(*) FROM payments WHERE booking_id = ?", "i", [$qbId]);
+$admin->post("admin/booking.php?id=$qbId", ['action' => 'payment', 'amount' => 1, 'method' => 'cash', 'paid_at' => date('Y-m-d', strtotime('+200 days'))])->follow();
+test('BUG-007: a payment dated in the future is refused', $admin->has('The payment date must be between'));
+$admin->post("admin/booking.php?id=$qbId", ['action' => 'payment', 'amount' => 1, 'method' => 'cash', 'paid_at' => '2000-01-01'])->follow();
+test('BUG-007: a payment dated before the booking was made is refused', $admin->has('The payment date must be between'));
+test('BUG-007: no payment was saved by the refused attempts',
+    (int) q("SELECT COUNT(*) FROM payments WHERE booking_id = ?", "i", [$qbId]) === $paidBefore);
+$admin->get("admin/booking.php?id=$qbId");
+test('BUG-007: the payment date picker stops at today', $admin->has('max="' . date('Y-m-d') . '"'));
+
 // Restore local dev mail.log to its pre-test state.
 if ($mailLogExisted) {
     file_put_contents($mailLogPath, $mailLogBefore);

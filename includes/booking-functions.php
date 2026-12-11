@@ -30,6 +30,22 @@ function count_active_bookings(mysqli $conn, string $date, int $excludeBookingId
 }
 
 /**
+ * The notice-period and one-year-ahead rules for an event date, shared by the
+ * booking form and the admin reschedule action. Returns an error or null.
+ */
+function notice_period_error(string $date): ?string
+{
+    $earliest = date('Y-m-d', strtotime('+' . MIN_LEAD_DAYS . ' days'));
+    if ($date < $earliest) {
+        return 'Bookings need at least ' . MIN_LEAD_DAYS . ' days\' notice. The earliest date you can book is ' . fmt_date($earliest) . '.';
+    }
+    if ($date > date('Y-m-d', strtotime('+' . MAX_ADVANCE_DAYS . ' days'))) {
+        return 'We only take bookings up to one year ahead.';
+    }
+    return null;
+}
+
+/**
  * Checks the date-level rules (lead time, blocked dates, crew capacity).
  * Returns an error message, or null if the date can take a new booking.
  * $includeReason: show the admin's internal block reason (admins only).
@@ -39,14 +55,8 @@ function event_date_error(mysqli $conn, ?string $date, int $excludeBookingId = 0
     if (!$date) {
         return 'Please choose a valid event date.';
     }
-    $earliest = date('Y-m-d', strtotime('+' . MIN_LEAD_DAYS . ' days'));
-    $latest = date('Y-m-d', strtotime('+' . MAX_ADVANCE_DAYS . ' days'));
-
-    if ($date < $earliest) {
-        return 'Bookings need at least ' . MIN_LEAD_DAYS . ' days\' notice. The earliest date you can book is ' . fmt_date($earliest) . '.';
-    }
-    if ($date > $latest) {
-        return 'We only take bookings up to one year ahead.';
+    if ($error = notice_period_error($date)) {
+        return $error;
     }
     if ($reason = get_blocked_reason($conn, $date)) {
         return 'Sorry, we\'re not taking bookings on ' . fmt_date($date) . ($includeReason ? ' (' . $reason . ').' : ' (closed).');
@@ -483,10 +493,16 @@ function record_booking_payment(mysqli $conn, int $bookingId, float $amount, str
 
     mysqli_begin_transaction($conn);
     try {
-        $booking = db_one($conn, "SELECT id, status, total_amount FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
+        $booking = db_one($conn, "SELECT id, status, total_amount, created_at FROM bookings WHERE id = ? FOR UPDATE", "i", [$bookingId]);
         if (!$booking) {
             mysqli_rollback($conn);
             return 'Booking not found.';
+        }
+        // A payment can't be dated in the future or before the booking existed.
+        $bookedOn = substr((string) $booking['created_at'], 0, 10);
+        if ($paidOn > today() || $paidOn < $bookedOn) {
+            mysqli_rollback($conn);
+            return 'The payment date must be between ' . fmt_date($bookedOn) . ' (when the booking was made) and today.';
         }
         if ($booking['status'] === 'cancelled') {
             mysqli_rollback($conn);

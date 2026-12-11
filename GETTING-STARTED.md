@@ -64,7 +64,7 @@ If you see the home page with the **Book now** button, you're done. 🎉
 
 ### Step 6 (optional): Check everything automatically
 * Log in as the admin (below) and open **Admin → System**. It should say **0 problems**.
-* Or run the automated test suite (242 checks, 244 with PHP's GD extension on; about a minute) from a terminal in the project folder:
+* Or run the automated test suite (257 checks, 259 with PHP's GD extension on; about a minute) from a terminal in the project folder:
   ```
   C:\xampp\php\php.exe tests\run-tests.php --reset
   ```
@@ -126,7 +126,7 @@ Use this to check that every feature works. Each line says what to do → what s
 - [ ] Copy the screenshot's address (right-click the thumbnail → *Open image in new tab*) and open it while logged in as another customer → "Not found"
 - [ ] Mistype an address, e.g. `http://localhost/Romeros-Party-Needs.PHP/abc` → the site's own **Page not found** page
 - [ ] My bookings → **Change password** with a wrong current password → refused
-- [ ] Log in with a wrong password 5 times → the 6th attempt is locked for 15 minutes, even with the right password
+- [ ] Log in with a wrong password 5 times → that account is locked for 15 minutes, even with the right password (other accounts can still log in)
 - [ ] Any password box (Login, Sign up, Change password) → the **eye icon** shows the password; click again to hide it
 - [ ] Login → **Forgot your password?** → the reset link is written to `private-uploads/mail.log` (email is off locally); it works once and expires after 60 minutes
 - [ ] Book now → pick a **quick-start package** → its items, services, event type and guests are filled in

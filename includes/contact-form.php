@@ -6,6 +6,14 @@ $formSubmitted = false;
 $formSuccess = false;
 $formError = "";
 
+// After a successful send we redirect back here (POST → redirect → GET), so
+// pressing F5 on the thank-you page can't send the inquiry twice (QA Dec 11).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($_SESSION['contact_sent'])) {
+    unset($_SESSION['contact_sent']);
+    $formSubmitted = true;
+    $formSuccess = true;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['contact_submit'])) {
     require_csrf();
     $formSubmitted = true;
@@ -49,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['contact_submit'])) {
             "isssss",
             [$userId, $name, $email, $phone ?: null, $eventDate, $message]
         );
-        $formSuccess = true;
-        $_POST = []; // clear the form after a successful send
+        $_SESSION['contact_sent'] = true;
+        redirect('contact.php');
     }
 }

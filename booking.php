@@ -315,14 +315,14 @@ require_once 'includes/header.php';
 
   <div class="panel">
     <h2 class="panel-title">What's included</h2>
-    <table class="data-table">
-      <thead><tr><th>Item / service</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Subtotal</th></tr></thead>
+    <table class="data-table items-table">
+      <thead><tr><th>Item / service</th><th class="num">Qty</th><th class="num col-price">Price</th><th class="num">Subtotal</th></tr></thead>
       <tbody>
         <?php foreach ($booking['items'] as $it): ?>
           <tr>
             <td><?php echo e($it['name']); ?> <span class="muted">· <?php echo e($it['category_name']); ?></span></td>
             <td class="num"><?php echo (int) $it['quantity']; ?></td>
-            <td class="num"><?php echo peso($it['unit_price']); ?></td>
+            <td class="num col-price"><?php echo peso($it['unit_price']); ?></td>
             <td class="num"><?php echo peso($it['subtotal']); ?></td>
           </tr>
         <?php endforeach; ?>
@@ -330,16 +330,16 @@ require_once 'includes/header.php';
           <tr>
             <td><?php echo e($sv['name']); ?> <span class="muted">· <?php echo e($sv['provider']); ?></span></td>
             <td class="num">1</td>
-            <td class="num"><?php echo peso($sv['price']); ?></td>
+            <td class="num col-price"><?php echo peso($sv['price']); ?></td>
             <td class="num"><?php echo peso($sv['price']); ?></td>
           </tr>
         <?php endforeach; ?>
       </tbody>
       <tfoot>
         <?php if ($booking['delivery_fee'] > 0): ?>
-          <tr><td colspan="3">Delivery, setup &amp; pickup</td><td class="num"><?php echo peso($booking['delivery_fee']); ?></td></tr>
+          <tr><td colspan="2">Delivery, setup &amp; pickup</td><td class="col-price"></td><td class="num"><?php echo peso($booking['delivery_fee']); ?></td></tr>
         <?php endif; ?>
-        <tr class="total-row"><td colspan="3">Total</td><td class="num"><?php echo peso($booking['total_amount']); ?></td></tr>
+        <tr class="total-row"><td colspan="2">Total</td><td class="col-price"></td><td class="num"><?php echo peso($booking['total_amount']); ?></td></tr>
       </tfoot>
     </table>
   </div>

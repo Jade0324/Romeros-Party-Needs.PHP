@@ -9,17 +9,24 @@ if (isset($_SESSION['user_id'])) {
 $loginSubmitted = false;
 $loginError = "";
 
-/** Has this email or IP had too many wrong passwords recently? */
+/**
+ * Has this email had too many wrong passwords recently? The lock is per
+ * account, so 5 wrong tries on one account don't lock other accounts used
+ * on the same computer (QA Dec 11). A much higher per-IP limit still stops
+ * one machine from guessing across many accounts.
+ */
 function login_is_locked(mysqli $conn, string $email, string $ip): bool
 {
     $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
-    $count = (int) db_value(
+    $row = db_one(
         $conn,
-        "SELECT COUNT(*) FROM login_attempts WHERE (email = ? OR ip_address = ?) AND attempted_at >= ?",
-        "sss",
-        [$email, $ip, $since]
+        "SELECT SUM(email = ?) AS by_email, SUM(ip_address = ?) AS by_ip
+           FROM login_attempts WHERE (email = ? OR ip_address = ?) AND attempted_at >= ?",
+        "sssss",
+        [$email, $ip, $email, $ip, $since]
     );
-    return $count >= LOGIN_MAX_ATTEMPTS;
+    return (int) ($row['by_email'] ?? 0) >= LOGIN_MAX_ATTEMPTS
+        || (int) ($row['by_ip'] ?? 0) >= LOGIN_MAX_ATTEMPTS * 4;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_submit'])) {

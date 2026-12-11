@@ -4,6 +4,60 @@ What changed in the system, when, and why. Newest first. Each entry lists what w
 
 ---
 
+## v1.4.5: Manual QA complete, QA workbook v4 (Dec 11, 2026)
+
+Branch: `manzon` (Manzon, PM). The last "Must run" rows were run by hand, the QA workbook was finalized, and the docs were brought in line.
+
+* **Manual QA (Dec 11):**
+  * On local: BR-05 (cancel cutoff), plus the screen-size and browser checks (NF-01, 02, 04, 05, 06) in Chrome and Edge at 320 to 1280 px.
+  * On the live site: Regression RG-01 to RG-06 and RG-08 to RG-15, plus NF-23, 28 and 30 to 34.
+  * All passed. The run found BUG-008 to BUG-011 (see v1.4.4); they were fixed, uploaded and retested the same day.
+* **QA workbook v4** (`docs/qa/QA-Workbook-v4.xlsx`, replaces v3):
+  * **Kept:** every "Must run" row, plus every row that had already been run. That is 90 test cases, 7 business rules, 18 regression rows, 12 non-functional checks and 12 smoke checks. All recorded results were copied over unchanged.
+  * **Removed:** the 128 rows never run by hand. Automated and Developer rows are covered by the automated suite; Optional and Postponed rows are future work. The full list stays in v3 in git history.
+  * **Priority sheet removed** (all 11 items were done). *Quintab Findings* became **Findings**, with one block per tester (Casilan, Quintab, Manzon), including the second tester's Dec 7 notes.
+  * **Bug Log:** the example row was removed, BUG-009 to 011 filled in, and every bug is now Closed.
+  * **Test Data:** demo accounts split into local and live (the live admin password is not written there), plus a block on the live test data.
+  * **Summary:** rewritten as a final record.
+  * **Sign-off:** 12 of 12 criteria met, each with its evidence.
+  * Placeholder text and the yellow "fill me in" colour were removed.
+* **Docs:**
+  * Check counts changed to 257/259 in `README.md`, `GETTING-STARTED.md`, `docs/PROJECT-STATUS.md` and the Group 4 document.
+  * The login lock-out is now described as per account (BUG-009 fix) in `GETTING-STARTED.md`, `docs/SYSTEM-OVERVIEW.md` and the Group 4 document.
+  * `docs/PROJECT-STATUS.md`: 1.5.2 now says manual QA is complete; only the final presentation (1.7) is left.
+* **Checked:** a script compared v3 and v4. Kept rows are identical apart from the 9 notes whose blanks were reworded, RG-16 and the NF-06 title. Automated suite: 259/259.
+
+---
+
+## v1.4.4: QA round 2, admin date checks (Dec 10, 2026)
+
+Branch: `manzon` (Manzon, PM). Two bugs from QA, reproduced by the PM on local and on the live site, then fixed.
+
+* **BUG-006 (Medium): admin could move a booking to today.** Customers (and admins on Book now) need 3 days' notice, but *Schedule & venue* on an admin booking page accepted today, tomorrow and today + 2. Now a new event date must meet the same notice period and one-year limit as Book now, with the same message ("The earliest date you can book is …"). Changing only the venue, times or guests still works on a booking that is already close to its date. The date picker no longer offers past days. Where: new `notice_period_error()` in `includes/booking-functions.php` (used by both the booking form and the reschedule action), `admin/booking.php`.
+* **BUG-007 (Medium): admin could record a payment dated in the future** (a ₱22,250 cash payment dated Jul 1, 2027 was saved). A payment recorded by hand must now be dated between the day the booking was made and today; the date picker is limited to the same range. Recording an older cash payment (in the past) still works. Where: `record_booking_payment()` in `includes/booking-functions.php`, payment form in `admin/booking.php`.
+* **Checked:**
+  * 9 new automated checks (section *QA round 2*). The suite is now **253 of 253** with the GD extension (251 without).
+  * By hand before the fix: both bugs reproduced. Picking a past date when rescheduling was already refused on save, so it isn't a bug.
+* **QA workbook** (`docs/qa/QA-Workbook-v3.xlsx`, from the tester's Dec 9 copy):
+  * BUG-006 → Fixed; new BUG-007 → Fixed.
+  * New test cases TC-189 and TC-190.
+  * RG-16 and Sign-off row 9 updated to 251/253.
+  * All 83 "Must run" test cases pass.
+* **Docs:** check counts updated in `README.md`, `GETTING-STARTED.md`, `docs/PROJECT-STATUS.md` and the Group 4 document; the two rules added to the business-rules table in `docs/SYSTEM-OVERVIEW.md`.
+* **BUG-008 (Low, found Dec 11 during NF-01/NF-04): booking pages too wide at 320px.**
+  * The problem: on a 320px phone, the customer booking page's *What's included* table (item, qty, price, subtotal) didn't fit. It scrolled sideways inside its panel, cutting off item names and subtotals.
+  * The fix: below 576px the Price column is hidden (Subtotal still shows the money) and the cells are tighter. Totals rows still line up. The root cause was the two-column layout on both booking pages (`.detail-grid`), whose columns had a 320px minimum (more than the space inside the page margins on a 320px phone), so every panel stuck out; columns now never exceed the space available. The same recheck found the label/value lists (*Customer* on the admin booking page, the schedule on the customer booking page) overflowing: the label column was a fixed 170px, so an email ran out of the box. On phones the label column now shrinks and long values wrap.
+  * Where: `booking.php` (class `items-table`, `col-price`), new block at the end of `assets/css/style.css` (also covers `.detail-list`, used on `booking.php`, `admin/booking.php` and `admin/system.php`).
+  * Checked: 253/253; PM recheck at 320/375px.
+* **Found during the live regression run (Dec 11):**
+  * **BUG-009 (Medium): one lock-out locked every account on the same computer.** After 5 wrong passwords on one account, logging in to any other account from the same network was also refused for 15 minutes, because attempts were counted by email *or* IP address. Now the 5-try lock is per account; a much higher per-IP limit (20 tries in 15 minutes) still stops one machine from guessing across many accounts. Where: `login_is_locked()` in `includes/login-form.php`.
+  * **BUG-010 (Low): the Contact form could send the same inquiry twice.** Pressing F5 on the thank-you page sent the form again, so Admin → Inquiries showed two copies. Now a successful send redirects back to the Contact page, which shows the thank-you once; reloading sends nothing. Where: `includes/contact-form.php`.
+  * **BUG-011 (Low, Microsoft Edge only): two eye icons in password boxes.** Edge adds its own "reveal password" eye while typing or after pasting, next to ours. Edge's eye is now hidden on every password box; ours still works. Where: end of `assets/css/style.css`.
+  * Checked: 6 new automated checks (section *QA round 3*). The suite is now **259 of 259** with GD (257 without).
+* **Live site:** upload `admin/booking.php`, `includes/booking-functions.php`, `includes/login-form.php`, `includes/contact-form.php`, `booking.php` and `assets/css/style.css`. No database change.
+
+---
+
 ## v1.4.3: Group 4 submission document, screenshots renumbered, responsive shots (Dec 8–10, 2026)
 
 Branch: `manzon` (Manzon, PM). Docs and screenshots only; no application code changed.

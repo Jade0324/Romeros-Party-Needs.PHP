@@ -97,7 +97,7 @@ With Apache and MySQL running:
 ```
 C:\xampp\php\php.exe tests\run-tests.php --reset
 ```
-Runs 242 end-to-end checks (244 with PHP's GD extension on) as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 244 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
+Runs 257 end-to-end checks (259 with PHP's GD extension on) as a guest, customers and an admin: stock limits, fully booked services, edits, payments, payment voids, payment proofs, return/damage checks, event packages, settings, password resets, admin date rules, roles, uploads, access guards, reports, exports and the design's hooks. (Add `-d extension=gd` after `php.exe` to include the 2 photo-resizing checks: 259 total.) While it runs, the tests use a fresh copy of the demo data. **Your own data is backed up first** (to `tests/backups/`, git-ignored) and **restored exactly as it was** afterwards. Never point it at a live site.
 
 ## Demo Accounts
 
