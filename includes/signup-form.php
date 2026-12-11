@@ -1,57 +1,61 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-if (isset($_SESSION['user_id'])) {
-    header("Location: index.php");
-    exit;
-}
+// Expects $conn (from db.php) to already exist before this is included.
+/** @var mysqli $conn  Tells the code editor where $conn comes from. */
 
 $signupSubmitted = false;
 $signupSuccess = false;
 $signupError = "";
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['signup_submit'])) {
+    require_csrf();
     $signupSubmitted = true;
 
-    $email = trim(strip_tags($_POST['email'] ?? ''));
-    $password = $_POST['password'] ?? '';
-    $confirmPassword = $_POST['confirm_password'] ?? '';
+    $fullName = post_str('full_name');
+    $email = strtolower(post_str('email'));
+    $phone = post_str('phone');
+    $password = post_raw('password');
+    $confirmPassword = post_raw('confirm_password');
 
-    if ($email === '' || $password === '' || $confirmPassword === '') {
+    if (honeypot_tripped()) {
+        $signupError = "We couldn't create that account. Please try again.";
+    } elseif ($fullName === '' || $email === '' || $phone === '' || $password === '' || $confirmPassword === '') {
         $signupError = "Please fill in all fields.";
+    } elseif (mb_strlen($fullName) > 100 || mb_strlen($email) > 150) {
+        $signupError = "Name or email is too long.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $signupError = "That email address doesn't look valid.";
+    } elseif (!valid_phone($phone)) {
+        $signupError = "Please enter a valid phone number.";
     } elseif (strlen($password) < 6) {
         $signupError = "Password must be at least 6 characters.";
     } elseif ($password !== $confirmPassword) {
         $signupError = "Passwords don't match.";
-    } else {
+    } elseif (db_value($conn, "SELECT COUNT(*) FROM users WHERE email = ?", "s", [$email]) > 0) {
         // Check whether that email is already registered before inserting.
-        /** @var mysqli $conn */
-        $checkStmt = mysqli_prepare($conn, "SELECT id FROM users WHERE email = ?");
-        mysqli_stmt_bind_param($checkStmt, "s", $email);
-        mysqli_stmt_execute($checkStmt);
-        mysqli_stmt_store_result($checkStmt);
+        $signupError = "An account with that email already exists.";
+    } else {
+        // Never store the raw password — password_hash() one-way hashes it.
+        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-        if (mysqli_stmt_num_rows($checkStmt) > 0) {
-            $signupError = "An account with that email already exists.";
-        } else {
-            // Never store the raw password — password_hash() one-way hashes it.
-            $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-
-            /** @var mysqli $conn */
-            $insertStmt = mysqli_prepare($conn, "INSERT INTO users (email, password) VALUES (?, ?)");
-            mysqli_stmt_bind_param($insertStmt, "ss", $email, $hashedPassword);
-
-            if (mysqli_stmt_execute($insertStmt)) {
-                $signupSuccess = true;
-            } else {
-                $signupError = "Something went wrong creating your account. Please try again.";
+        try {
+            $newId = db_exec(
+                $conn,
+                "INSERT INTO users (full_name, email, phone, password) VALUES (?, ?, ?, ?)",
+                "ssss",
+                [$fullName, $email, $phone, $hashedPassword]
+            );
+        } catch (mysqli_sql_exception $ex) {
+            if ((int) $ex->getCode() === 1062) {
+                $signupError = "An account with that email already exists.";
+                return;
             }
-            mysqli_stmt_close($insertStmt);
+            throw $ex;
         }
-        mysqli_stmt_close($checkStmt);
+
+        // Log them straight in — one less step before they can book.
+        login_user(['id' => $newId, 'email' => $email, 'full_name' => $fullName, 'role' => 'customer', 'session_version' => 1]);
+        flash('success', "Welcome, $fullName! Your account is ready.");
+        $next = safe_next(post_str('next'));
+        redirect($next !== '' ? $next : 'account.php');
     }
 }
